@@ -3,29 +3,21 @@
 This is data access and consistency checking only - no detection, tracking or alert logic.
 Invalid records are collected in ``RawScenario.rejected`` instead of aborting the load, because
 bad input is an expected condition. Duplicates are preserved exactly as they arrived;
-de-duplication belongs to the future ingestion stage.
+de-duplication belongs to the ingestion stage (``aeris.ingestion``), which also owns the
+validation code reused here.
 """
 
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Literal
-
-from pydantic import ValidationError
 
 from aeris.datasets.annotations import GroundTruth
+from aeris.ingestion.validation import RejectedRecord, parse_frames, parse_telemetry
 from aeris.models.common import AerisModel, Id, NonEmptyStr
 from aeris.models.event import EventType
 from aeris.models.frame import Frame
 from aeris.models.observation import ObservationKind
 from aeris.models.telemetry import TelemetrySample
-
-
-class RejectedRecord(AerisModel):
-    record_type: Literal["frame", "telemetry"]
-    index: int  # position in the source list (arrival order)
-    record_id: str | None  # best-effort id read from the raw dict
-    errors: list[str]
 
 
 class _RawFile(AerisModel):
@@ -47,32 +39,16 @@ class RawScenario(AerisModel):
     rejected: list[RejectedRecord]
 
 
-def _parse(items, model, record_type, id_key):
-    good, rejected = [], []
-    for index, item in enumerate(items):
-        try:
-            good.append(model.model_validate(item))
-        except ValidationError as exc:
-            errors = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
-            record_id = item.get(id_key) if isinstance(item, dict) else None
-            rejected.append(
-                RejectedRecord(
-                    record_type=record_type, index=index, record_id=record_id, errors=errors
-                )
-            )
-    return good, rejected
-
-
 def load_raw_scenario(path: Path) -> RawScenario:
     raw = _RawFile.model_validate(json.loads(Path(path).read_text(encoding="utf-8")))
-    frames, bad_frames = _parse(raw.frames, Frame, "frame", "frame_id")
-    telemetry, bad_telemetry = _parse(raw.telemetry, TelemetrySample, "telemetry", "telemetry_id")
+    frames, bad_frames = parse_frames(raw.frames)
+    telemetry, bad_telemetry = parse_telemetry(raw.telemetry)
     return RawScenario(
         scenario_id=raw.scenario_id,
         title=raw.title,
         description=raw.description,
-        frames=frames,
-        telemetry=telemetry,
+        frames=[f for _, f in frames],
+        telemetry=[t for _, t in telemetry],
         rejected=bad_frames + bad_telemetry,
     )
 

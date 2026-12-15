@@ -17,5 +17,21 @@
       "object_types": ["person", "car", "suv", "truck", "van", "vehicle"],
       "min_confidence": 0.6
     }
+  },
+  "ingestion": {
+    "telemetry_match_tolerance_s": 5
+  },
+  "reasoning": {
+    "max_association_gap_s": 1800,
+    "continuity_gap_s": 180
+  },
+  "alerts": {
+    "severity": {
+      "loitering": "medium",
+      "restricted_zone_entry": "high",
+      "restricted_zone_presence": "high"
+    },
+    "cooldown_s": 1800,
+    "ambiguous_identity_severity": "medium"
   }
 }

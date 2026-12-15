@@ -61,11 +61,10 @@
         "make": "Ford",
         "model": "F150"
       },
-      "action": "stationary",
       "unknown_attributes": [
         "plate"
       ],
-      "note": "Second object in the same frame."
+      "note": "Second object in the same frame. Action is deliberately unstated: the description only says the person is standing, and nothing in the text states what the truck is doing (corrected from 'stationary', which was an annotator inference not supported by the text)."
     },
     {
       "frame_id": "C-F005",

@@ -3,7 +3,7 @@
 Persistent instructions for Claude Code sessions. Read this first, then `docs/CLAUDE_HANDOFF.md` for the latest state.
 
 > **Status legend:** **[APPROVED]** = user confirmed · **[DEFERRED]** = approved to postpone · **[PROPOSED]** = suggested, not yet approved · **[SCAFFOLDED]** = empty module/config exists, no logic · **[IMPLEMENTED]** = working and verified.
-> **Current state (Phase 3.1 done, awaiting approval):** architecture and stack are **[APPROVED]**. **[IMPLEMENTED]:** Pydantic data models, ground-truth schema, scenario loader/consistency checker, three hand-authored scenarios, and their tests. **[SCAFFOLDED]:** the seven pipeline stages (empty). Wait for approval before ingestion or any other application logic.
+> **Current state (Phase 8 done, awaiting review):** architecture and stack are **[APPROVED]**. **[IMPLEMENTED]:** Pydantic data models, ground-truth schema, scenario loader/consistency checker, three hand-authored scenarios, the stage-1 ingestion pipeline, the stage-2 mock perceiver (rule-based, offline), and the stage-3 reasoning layer (entity hypotheses, zone-state timelines, events, candidate events, loitering / restricted-zone findings) and the stage-5 alert engine (in-memory alert records) with tests. The ingestion design choices (conflict quarantine, telemetry-link policy, first/last-frame gap policy) are **[PROPOSED]** until the user reviews them. and the stage-4 storage layer (SQLite + FTS5 persistence and historical queries). **[SCAFFOLDED]:** stages 6, 7 (and any LLM-backed perceiver). Wait for approval before the agent or any later stage.
 
 ## 1. Project overview
 
@@ -61,11 +61,11 @@ src/aeris/
   config.py    [IMPLEMENTED] PropertyConfig/MonitoringRules (data only);  timeutil.py  UTC<->local helpers
   models/      [IMPLEMENTED] Frame, TelemetrySample, Observation, Entity, Event, Alert, MonitoringGap + enums
   datasets/    [IMPLEMENTED] GroundTruth schema, scenario loader, reference/consistency checks (no pipeline logic)
-  ingestion/   stage 1: load, validate, dedup, reorder
-  perception/  stage 2: text -> structured observations (LLM / fallback)
-  reasoning/   stage 3: entity tracking, zone state, events, gaps
-  storage/     stage 4: SQLite schema, repos, FTS5 index
-  alerts/      stage 5: rules engine, severity, dedup/cooldown
+  ingestion/   stage 1 [IMPLEMENTED]: validation, dedup/conflicts, ordering, telemetry links, gaps -> IngestionReport
+  perception/  stage 2 [IMPLEMENTED, mock only]: Perceiver protocol, MockPerceiver, perceive_report, evaluation vs ground truth
+  reasoning/   stage 3 [IMPLEMENTED]: entity association, zone timelines, visits, events + evidence, loitering / restricted-zone findings (no alerts)
+  storage/     stage 4 [IMPLEMENTED]: SQLite schema + migrations, connection/transactions, writers/readers, repositories, AerisDatabase, HistoryQueries, FTS5 indexes (no reasoning/alert logic, no LLM)
+  alerts/      stage 5 [IMPLEMENTED]: eligibility re-checks, config severity map, incident dedup/cooldown, AlertRecord + lifecycle, evaluation (in-memory; no delivery)
   agent/       stage 6: tool functions, orchestration, Q&A, summary
   llm/         LLMClient interface, Anthropic client, mock client
 dashboard/     stage 7: Streamlit app (app.py)
@@ -101,7 +101,7 @@ Three scenarios exist [IMPLEMENTED]: (A) normal monitoring, (B) security inciden
 
 Layers: unit, integration, chronological scenario, edge-case, ground-truth AI evaluation, agent-answer evaluation, manual dashboard tests. Every important feature has predetermined expected results. An LLM is never the sole evaluator of another LLM.
 
-Currently 168 tests (models, config/timezone, rule boundaries, annotation schema, scenario consistency, smoke) pass.
+Currently 584 tests (models, config/timezone, rule boundaries, annotation schema, scenario consistency, ingestion, perception, reasoning, candidates, alerts, ambiguous-identity alerts, entry vs presence, storage/FTS5/queries, smoke) pass.
 
 Commands (use the project venv `.venv`): `python -m pytest` · `python -m ruff check .` · `python -m ruff format --check .`
 
@@ -139,3 +139,38 @@ Commands (use the project venv `.venv`): `python -m pytest` · `python -m ruff c
 - `docs/PROJECT_NOTES.md`: user's private learning/interview doc; beginner-friendly; update on every important technical decision; clearly separate *proposed* from *implemented*; do not fabricate implementation details.
 - `docs/CLAUDE_HANDOFF.md`: update at the end of every task (done / files / decisions / assumptions / tests actually run / issues / next task).
 - This file: update status tags when the user approves or changes a decision.
+
+## 12. Ingestion rules (Phase 4) — [IMPLEMENTED, design choices PROPOSED pending review]
+- Entry points `aeris.ingestion.ingest` (models) / `ingest_raw` (dicts) return an immutable `IngestionReport`; later stages consume only that.
+- Identical duplicate ids: first delivery kept, rest recorded as duplicates. **Different content for one id: quarantined** (all versions kept in `conflicts`, none processed, never overwritten).
+- Frames are ordered by (timestamp, sequence, frame_id), never by arrival order; arrival positions and late arrivals are recorded.
+- Zone gaps: per zone, consecutive trusted frames more than `gap_limit_s` apart (strict). Sequence gaps: drone-wide, `zone=None`, one gap per consecutive missing run. No gap before a zone's first frame or after its last; nothing before/after the received sequence range counts as missing.
+- Telemetry link only on solid evidence: a frame's `telemetry_id` reference (same drone, within `ingestion.telemetry_match_tolerance_s`), else a unique nearest same-drone sample within tolerance. Unusable reference, ambiguity or no candidate means no link plus a reason.
+
+## 13. Perception rules (Phase 5) — [IMPLEMENTED mock; design choices PROPOSED pending review]
+- `aeris.perception`: `Perceiver` protocol; `MockPerceiver` (deterministic, offline); `perceive_report(IngestionReport, perceiver)`.
+- Per frame: EMPTY (explicit emptiness wording -> one empty Observation), DETECTIONS, or INCONCLUSIVE (no observation; unknown is never empty).
+- Nothing is guessed: attributes/actions only from explicit words; hedged wording -> confidence 0.3 (< config uncertainty threshold); unsupported/unspecified objects -> `unknown` with a warning; person clothing is not an attribute.
+- No tracking (`entity_id` stays None), events or alerts here. The C-F004 truck-action annotation was corrected in Phase 6 (action unstated, because the text states none); the mock and evaluator were not changed to get there.
+
+## 14. Reasoning rules (Phase 6) — [IMPLEMENTED; design choices PROPOSED pending review]
+- `aeris.reasoning.reason(IngestionReport, PerceptionReport, config)` -> `ReasoningReport`. Reuses `Entity`, `Event`, `Observation`, `MonitoringGap`; adds only result/trace types (`AssociationDecision`, `ZoneTimeline`, `Visit`, `EventEvidence`, `LoiteringFinding`, `RestrictedZoneFinding`).
+- Entity association is a hypothesis: same type, no conflicting attribute, shared attribute value OR same-zone continuity (<= `reasoning.continuity_gap_s`, no empty frame between); <= `reasoning.max_association_gap_s`. Several candidates = ambiguous = `entity_id` unset. Uncertain / unknown-type observations are never associated.
+- Zone state per frame (objects / observed empty / uncertain / inconclusive) and per interval (empty span / monitoring gap / unresolved). Empty spans never cross a zone gap or an overlapping drone-wide gap. A frame with detections never proves absence.
+- Events: entry (first_seen), dwell (>= 2 sightings; sampled vs estimated by `loitering.max_sighting_spacing_s`), exit (only when a later explicit empty frame confirms absence with no gap/re-sighting before it), empty period (>= 2 consecutive empty samples). **No confirmed event is inferred from an uncertain observation** (user rule). Phase 7 keeps that rule and represents the annotation's two low-confidence events (C-EV09/10) as separate candidate events (section 15).
+- Loitering and restricted-zone entry are *findings* (alert inputs), never alerts. Config keys: `reasoning.*` in `config/property.json` plus the existing `monitoring.*` rules.
+
+## 15. Candidate events and alerts (Phase 7) — [IMPLEMENTED; design choices PROPOSED pending review]
+- **Candidate events** (`aeris.reasoning.CandidateEvent`, ids `CAND-nnn`) are possible interpretations of uncertain evidence (low-confidence known-type detections; certain detections whose entity association is ambiguous). They live in `ReasoningReport.candidate_events`, never in `events`, carry uncertainty reasons, why they were not confirmed, evidence ids and gap caveats, and use only an ordinal confidence label (not a probability). Unknown-type, inconclusive and missing frames produce none. Scored separately (`candidate_events` in `evaluate_reasoning`); the confirmed-event scores are unchanged.
+- **Alert engine** (`aeris.alerts.generate_alerts(ReasoningReport, config)` -> `AlertReport`) consumes findings only; it never reads raw frames or candidates. It re-checks every finding (zone, object type, confidence, threshold, evidence existence, single entity) against `config/property.json` before alerting; ineligible or duplicate findings become `SuppressedAlert` records with a reason. The existing `Alert` model is reused inside `AlertRecord` (status, incident id, finding id, observation/frame ids, reason, history).
+- Severity: fixed per-rule mapping in `alerts.severity` (loitering medium, restricted_zone_entry high, restricted_zone_presence high); not a risk score. Dedup: incident = (rule, zone, entity); repeated finding within `alerts.cooldown_s` of the latest evidence and without a confirmed exit is a duplicate; a confirmed exit or a longer silence starts a new incident. Lifecycle: new -> acknowledged -> resolved (operator actions, time passed in). No delivery, storage, LLM or clock.
+- **Ambiguous identity (Phase 7.1)** — event certainty, identity certainty, severity and review are separate: a certain, applicable detection in the restricted zone whose entity association is ambiguous becomes a confirmed `ZONE_PRESENCE` event (no entity; not an entry/exit/dwell), a qualifying finding (`identity_ambiguous=True`, compatible hypotheses kept unmerged) and a **medium** (`alerts.ambiguous_identity_severity`) alert with `identity_confirmed=False`, `requires_manual_review=True`, a review reason, no entity id, and the same evidence. Identified entries stay high. Candidates still never alert (`CandidateEvent` is not promoted; the alert cites the confirmed presence event, the CAND ids are context only); uncertain/unknown detections still fail eligibility. Dedup: unresolved incidents key on (rule, zone, object type), end only by cooldown (no entity, no exit); the 1800 s cooldown is still provisional.
+- **Entry vs presence (Phase 7.2)** — rule ids `restricted_zone_entry` and `restricted_zone_presence` are different claims. A `RestrictedZoneFinding` has `entry_established` (+ `entry_basis`, `entry_basis_observation_ids`): true only if the zone's previous sample was an explicit empty frame with no monitoring gap between, or the associated entity was last seen in another zone. Otherwise the evidence shows presence at that observation only (e.g. the zone's first-ever frame, or a gap before it) and the alert is `restricted_zone_presence`, whose message never says "entered". Severity: identified -> high for both (`alerts.severity`), ambiguous identity -> medium + manual review for both. The `ZONE_ENTRY` event type means "first observed in the zone" (`first_seen`, no later than); it does NOT by itself establish a transition: only `entry_established` does. Presence alerts are held to the annotated `restricted_zone_entry` non-alerts in evaluation.
+
+## 16. Storage (Phase 8) — [IMPLEMENTED; design choices PROPOSED pending review]
+- `aeris.storage`: `AerisDatabase(path).save_run(run_id, ingestion, reasoning, alerts, perception=None)` writes one pipeline result in ONE transaction; `HistoryQueries(db.conn)` reads. SQLite is the source of truth for history; reasoning/alert logic never touches SQL, and storage never runs rules or an LLM.
+- Every record belongs to a **run** (`run_id`); domain ids (EV-001, ENT-001) restart per run, so keys are `(run_id, id)`. Evidence lists (alert -> events/observations/frames, event -> observations ...) are FK-checked link tables; JSON only for small unjoined lists. Timestamps are fixed-width UTC text; local display via `aeris.timeutil` / `local_day_bounds`.
+- Same run id + identical content = no-op (never resets alert lifecycle); different content = `RunConflictError` unless `replace=True`. Alert status changes persist through `update_alert` (history append-only). Candidate events have their own table and query; `ZONE_PRESENCE` and `entry_established/entry_basis/...` are preserved.
+- FTS5 is checked at open (`Fts5UnavailableError` otherwise); external-content FTS tables with mirror-only triggers; user text is tokenised and quoted, never passed as an FTS expression. Schema version = `PRAGMA user_version`; migrations in `storage/schema.py` (`MIGRATIONS`). `*.db` is git-ignored.
+- Queries never turn missing data into "empty": `get_location_status` answers only from stored explicit evidence; vehicle history groups only by stored entity hypotheses and lists unassociated/ambiguous sightings separately.
+

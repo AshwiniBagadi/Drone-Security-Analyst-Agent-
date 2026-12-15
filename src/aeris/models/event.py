@@ -14,6 +14,10 @@ class EventType(StrEnum):
     ZONE_EXIT = "zone_exit"  # object no longer observed in a zone
     DWELL = "dwell"  # object observed in a zone across >= 2 observations
     ZONE_EMPTY_PERIOD = "zone_empty_period"  # consecutive EMPTY observations in one zone
+    # A certain detection whose entity association is ambiguous: the object is certainly there
+    # (that is established by the observation), but which entity it is - and therefore whether it
+    # is a new arrival - is not. Carries no entity; never an entry, exit or dwell.
+    ZONE_PRESENCE = "zone_presence"
 
 
 class EventTiming(StrEnum):
@@ -43,6 +47,7 @@ ALLOWED_TIMING: dict[EventType, frozenset[EventTiming]] = {
     # Emptiness is only claimed between samples no further apart than the gap limit, so an
     # empty period can never be an estimate across a monitoring gap.
     EventType.ZONE_EMPTY_PERIOD: frozenset({EventTiming.SAMPLED_SPAN}),
+    EventType.ZONE_PRESENCE: frozenset({EventTiming.SAMPLED_SPAN}),  # one sample, start == end
 }
 
 
@@ -56,7 +61,12 @@ def check_event_shape(
         raise ValueError(f"timing '{timing.value}' is not valid for {type_.value}")
     if type_ is EventType.ZONE_ENTRY and start != end:
         raise ValueError("a zone_entry is a single first-seen instant (start_time == end_time)")
-    if type_ is EventType.ZONE_EMPTY_PERIOD:
+    if type_ is EventType.ZONE_PRESENCE:
+        if start != end:
+            raise ValueError("a zone_presence is a single sample (start_time == end_time)")
+        if has_entities:
+            raise ValueError("a zone_presence has an unresolved identity: it carries no entity")
+    elif type_ is EventType.ZONE_EMPTY_PERIOD:
         if has_entities:
             raise ValueError("an empty period involves no entities")
     elif not has_entities:

@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, field_validator, model_validator
 
+from aeris.models.alert import AlertSeverity
 from aeris.models.common import AerisModel, Confidence, Id, NonEmptyStr, ObjectType, Zone
 
 
@@ -66,11 +67,67 @@ class MonitoringRules(AerisModel):
         return self.expected_frame_interval_s + self.gap_grace_period_s
 
 
+class IngestionSettings(AerisModel):
+    """Tunables of the ingestion stage (see ``aeris.ingestion``)."""
+
+    # A telemetry sample may be linked to a frame only if their timestamps differ by at most this
+    # many seconds (inclusive). 0 = exact timestamp match only.
+    telemetry_match_tolerance_s: int = Field(default=5, ge=0)
+
+
+class ReasoningSettings(AerisModel):
+    """Tunables of the reasoning stage (see ``aeris.reasoning``)."""
+
+    # Two sightings further apart than this are never associated, whatever their attributes.
+    max_association_gap_s: int = Field(default=1800, gt=0)
+    # Sightings with NO shared attribute evidence (e.g. two attribute-less people) are associated
+    # only if they are in the same zone and at most this far apart, with no empty frame between.
+    continuity_gap_s: int = Field(default=180, gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.continuity_gap_s > self.max_association_gap_s:
+            raise ValueError("continuity_gap_s must not exceed max_association_gap_s")
+        return self
+
+
+ALERT_RULE_IDS = ("loitering", "restricted_zone_entry", "restricted_zone_presence")
+
+
+class AlertSettings(AerisModel):
+    """Tunables of the alert engine (see ``aeris.alerts``). Thresholds are NOT repeated here:
+    loitering and restricted-zone parameters stay in ``monitoring``."""
+
+    # Initial, deliberately simple policy: one configured severity per rule. Not a risk score.
+    severity: dict[str, AlertSeverity] = Field(
+        default_factory=lambda: {
+            "loitering": AlertSeverity.MEDIUM,
+            "restricted_zone_entry": AlertSeverity.HIGH,
+            "restricted_zone_presence": AlertSeverity.HIGH,
+        }
+    )
+    # A repeated finding for the same incident (same rule, zone and entity) within this many
+    # seconds of the incident's last evidence, with no confirmed end in between, is a duplicate.
+    cooldown_s: int = Field(default=1800, gt=0)
+    # Restricted-zone presence that is certain but whose entity association is ambiguous: still a
+    # definitive, manual-review-required alert, one notch below an identified entity.
+    ambiguous_identity_severity: AlertSeverity = AlertSeverity.MEDIUM
+
+    @model_validator(mode="after")
+    def _every_rule_has_a_severity(self) -> Self:
+        if set(self.severity) != set(ALERT_RULE_IDS):
+            raise ValueError(f"severity must define exactly the rules {list(ALERT_RULE_IDS)}")
+        return self
+
+
 class PropertyConfig(AerisModel):
     property_id: Id
     name: NonEmptyStr
     timezone: NonEmptyStr  # IANA name, e.g. "Asia/Kolkata"; for display/local rules only
     monitoring: MonitoringRules
+    ingestion: IngestionSettings = Field(default_factory=IngestionSettings)
+    reasoning: ReasoningSettings = Field(default_factory=ReasoningSettings)
+    alerts: AlertSettings = Field(default_factory=AlertSettings)
 
     @field_validator("timezone")
     @classmethod
