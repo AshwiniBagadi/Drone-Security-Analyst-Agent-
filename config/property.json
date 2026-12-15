@@ -1,0 +1,21 @@
+{
+  "property_id": "demo-site-1",
+  "name": "Simulated commercial property",
+  "timezone": "Asia/Kolkata",
+  "monitoring": {
+    "expected_frame_interval_s": 1200,
+    "gap_grace_period_s": 300,
+    "uncertain_confidence_below": 0.6,
+    "loitering": {
+      "zones": ["main_gate"],
+      "object_types": ["person"],
+      "threshold_s": 300,
+      "max_sighting_spacing_s": 180
+    },
+    "restricted_zone": {
+      "zones": ["warehouse"],
+      "object_types": ["person", "car", "suv", "truck", "van", "vehicle"],
+      "min_confidence": 0.6
+    }
+  }
+}

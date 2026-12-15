@@ -1,0 +1,32 @@
+{
+  "scenario_id": "scenario_c_edge_cases",
+  "title": "Scenario C - Edge cases and inconsistent inputs",
+  "description": "Simulated morning patrol, 09:00-09:27 property-local time (Asia/Kolkata, UTC+05:30) on 2025-01-18. All timestamps are stored in UTC (03:30Z-03:57Z). Input is deliberately messy: a duplicate frame, a frame that arrives late, a missing frame, a long silence in one zone, a partly visible vehicle, an uncertain person, a multi-object frame, and missing or invalid telemetry. Records are listed in arrival order. Hand-authored; not real footage.",
+  "frames": [
+    {"frame_id": "C-F001", "timestamp": "2025-01-18T03:30:00Z", "zone": "parking_lot", "drone_id": "D1", "sequence": 1, "telemetry_id": "C-T001", "description": "Parking lot is clear: no vehicles and no people visible."},
+    {"frame_id": "C-F002", "timestamp": "2025-01-18T03:30:30Z", "zone": "main_gate", "drone_id": "D1", "sequence": 2, "telemetry_id": "C-T002", "description": "Main gate is closed and the area in front of it is clear; no vehicles and no people visible."},
+    {"frame_id": "C-F003", "timestamp": "2025-01-18T03:31:00Z", "zone": "warehouse", "drone_id": "D1", "sequence": 3, "telemetry_id": "C-T003", "description": "Warehouse loading area is unoccupied; no vehicles and no people visible."},
+    {"frame_id": "C-F004", "timestamp": "2025-01-18T03:31:30Z", "zone": "garage", "drone_id": "D1", "sequence": 4, "telemetry_id": "C-T004", "description": "A person is standing next to a blue Ford F150 pickup truck at the garage entrance."},
+    {"frame_id": "C-F005", "timestamp": "2025-01-18T03:35:00Z", "zone": "parking_lot", "drone_id": "D1", "sequence": 5, "telemetry_id": "C-T005", "description": "Part of a vehicle is visible at the extreme edge of the frame; its color, type and plate cannot be made out."},
+    {"frame_id": "C-F005", "timestamp": "2025-01-18T03:35:00Z", "zone": "parking_lot", "drone_id": "D1", "sequence": 5, "telemetry_id": "C-T005", "description": "Part of a vehicle is visible at the extreme edge of the frame; its color, type and plate cannot be made out."},
+    {"frame_id": "C-F007", "timestamp": "2025-01-18T03:37:00Z", "zone": "main_gate", "drone_id": "D1", "sequence": 7, "description": "In poor light, something that may be a person is visible near the main gate; it could also be a shadow."},
+    {"frame_id": "C-F008", "timestamp": "2025-01-18T03:40:00Z", "zone": "main_gate", "drone_id": "D1", "sequence": 8, "telemetry_id": "C-T006", "description": "Main gate is closed and the area in front of it is clear; no vehicles and no people visible."},
+    {"frame_id": "C-F010", "timestamp": "2025-01-18T03:44:00Z", "zone": "parking_lot", "drone_id": "D1", "sequence": 10, "telemetry_id": "C-T008", "description": "Parking lot is clear: no vehicles and no people visible."},
+    {"frame_id": "C-F009", "timestamp": "2025-01-18T03:42:00Z", "zone": "garage", "drone_id": "D1", "sequence": 9, "telemetry_id": "C-T007", "description": "The garage entrance is clear; the pickup truck and the person are no longer visible."},
+    {"frame_id": "C-F011", "timestamp": "2025-01-18T03:49:00Z", "zone": "main_gate", "drone_id": "D1", "sequence": 11, "telemetry_id": "C-T099", "description": "Main gate is closed and the area in front of it is clear; no vehicles and no people visible."},
+    {"frame_id": "C-F012", "timestamp": "2025-01-18T03:50:00Z", "zone": "garage", "drone_id": "D1", "sequence": 12, "telemetry_id": "C-T009", "description": "Garage entrance is clear; no vehicles and no people visible."},
+    {"frame_id": "C-F013", "timestamp": "2025-01-18T03:57:00Z", "zone": "warehouse", "drone_id": "D1", "sequence": 13, "telemetry_id": "C-T010", "description": "Warehouse loading area is unoccupied; no vehicles and no people visible."}
+  ],
+  "telemetry": [
+    {"telemetry_id": "C-T001", "timestamp": "2025-01-18T03:30:00Z", "drone_id": "D1", "latitude": 12.9718, "longitude": 77.5948, "altitude_m": 30.0, "battery_pct": 90, "zone": "parking_lot"},
+    {"telemetry_id": "C-T002", "timestamp": "2025-01-18T03:30:30Z", "drone_id": "D1", "latitude": 12.9716, "longitude": 77.5946, "altitude_m": 30.0, "battery_pct": 90, "zone": "main_gate"},
+    {"telemetry_id": "C-T003", "timestamp": "2025-01-18T03:31:00Z", "drone_id": "D1", "latitude": 12.9721, "longitude": 77.595, "altitude_m": 30.0, "battery_pct": 89, "zone": "warehouse"},
+    {"telemetry_id": "C-T004", "timestamp": "2025-01-18T03:31:30Z", "drone_id": "D1", "latitude": 12.9723, "longitude": 77.5947, "altitude_m": 30.0, "battery_pct": 89, "zone": "garage"},
+    {"telemetry_id": "C-T005", "timestamp": "2025-01-18T03:35:00Z", "drone_id": "D1", "latitude": 12.9718, "longitude": 77.5948, "altitude_m": 30.0, "battery_pct": 88, "zone": "parking_lot"},
+    {"telemetry_id": "C-T006", "timestamp": "2025-01-18T03:40:00Z", "drone_id": "D1", "latitude": 123.4, "longitude": 77.5946, "altitude_m": 30.0, "battery_pct": 140, "zone": "main_gate"},
+    {"telemetry_id": "C-T007", "timestamp": "2025-01-18T03:42:00Z", "drone_id": "D1", "latitude": 12.9723, "longitude": 77.5947, "altitude_m": 30.0, "battery_pct": 86, "zone": "garage"},
+    {"telemetry_id": "C-T008", "timestamp": "2025-01-18T03:44:00Z", "drone_id": "D1", "latitude": 12.9718, "longitude": 77.5948, "altitude_m": 30.0, "battery_pct": 85, "zone": "parking_lot"},
+    {"telemetry_id": "C-T009", "timestamp": "2025-01-18T03:50:00Z", "drone_id": "D1", "latitude": 12.9723, "longitude": 77.5947, "altitude_m": 30.0, "battery_pct": 84, "zone": "garage"},
+    {"telemetry_id": "C-T010", "timestamp": "2025-01-18T03:57:00Z", "drone_id": "D1", "latitude": 12.9721, "longitude": 77.595, "altitude_m": 30.0, "battery_pct": 82, "zone": "warehouse"}
+  ]
+}

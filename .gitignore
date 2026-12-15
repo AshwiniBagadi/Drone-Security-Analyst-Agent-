@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.hypothesis/
+
+# Secrets / environment (.env.example stays tracked; it holds placeholders only)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/settings.local.json
+
+# Local-only reference material - never commit
+*Assignment*.pdf
+
+# Local databases and generated artifacts
+*.db
+*.sqlite
+*.sqlite3
+data/processed/*
+!data/processed/.gitkeep
+
+# Temporary / log files
+*.log
+*.tmp
+*.bak
+tmp/
+temp/
+
+# Streamlit
+.streamlit/secrets.toml
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

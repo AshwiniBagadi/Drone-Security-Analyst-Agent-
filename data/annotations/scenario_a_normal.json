@@ -1,0 +1,395 @@
+{
+  "scenario_id": "scenario_a_normal",
+  "disclaimer": "Hand-authored ground truth for a simulated evaluation scenario. These are the intended answers for the invented frames in data/raw/scenario_a_normal.json, not real-world facts.",
+  "assumptions": {
+    "expected_frame_interval_s": 1200,
+    "gap_grace_period_s": 300,
+    "uncertain_confidence_below": 0.6,
+    "loitering": {
+      "zones": [
+        "main_gate"
+      ],
+      "object_types": [
+        "person"
+      ],
+      "threshold_s": 300,
+      "max_sighting_spacing_s": 180
+    },
+    "restricted_zone": {
+      "zones": [
+        "warehouse"
+      ],
+      "object_types": [
+        "person",
+        "car",
+        "suv",
+        "truck",
+        "van",
+        "vehicle"
+      ],
+      "min_confidence": 0.6
+    }
+  },
+  "expected_observations": [
+    {
+      "frame_id": "A-F001",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F002",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F003",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F004",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F005",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F006",
+      "kind": "detection",
+      "object_label": "suv_1",
+      "object_type": "suv",
+      "attributes": {
+        "color": "blue"
+      },
+      "action": "stationary",
+      "unknown_attributes": [
+        "make",
+        "model",
+        "plate"
+      ]
+    },
+    {
+      "frame_id": "A-F007",
+      "kind": "detection",
+      "object_label": "suv_1",
+      "object_type": "suv",
+      "attributes": {
+        "color": "blue"
+      },
+      "action": "entering",
+      "unknown_attributes": [
+        "make",
+        "model",
+        "plate"
+      ]
+    },
+    {
+      "frame_id": "A-F008",
+      "kind": "detection",
+      "object_label": "suv_1",
+      "object_type": "suv",
+      "attributes": {
+        "color": "blue"
+      },
+      "action": "entering",
+      "unknown_attributes": [
+        "make",
+        "model",
+        "plate"
+      ]
+    },
+    {
+      "frame_id": "A-F009",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F010",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F011",
+      "kind": "detection",
+      "object_label": "suv_1",
+      "object_type": "suv",
+      "attributes": {
+        "color": "blue"
+      },
+      "action": "stationary",
+      "unknown_attributes": [
+        "make",
+        "model",
+        "plate"
+      ]
+    },
+    {
+      "frame_id": "A-F012",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F013",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F014",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F015",
+      "kind": "detection",
+      "object_label": "suv_1",
+      "object_type": "suv",
+      "attributes": {
+        "color": "blue"
+      },
+      "action": "moving",
+      "unknown_attributes": [
+        "make",
+        "model",
+        "plate"
+      ]
+    },
+    {
+      "frame_id": "A-F016",
+      "kind": "detection",
+      "object_label": "suv_1",
+      "object_type": "suv",
+      "attributes": {
+        "color": "blue"
+      },
+      "action": "exiting",
+      "unknown_attributes": [
+        "make",
+        "model",
+        "plate"
+      ]
+    },
+    {
+      "frame_id": "A-F017",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F018",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F019",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "A-F020",
+      "kind": "empty"
+    }
+  ],
+  "expected_entities": [
+    {
+      "label": "suv_1",
+      "object_type": "suv",
+      "attributes": {
+        "color": "blue"
+      },
+      "frame_ids": [
+        "A-F006",
+        "A-F007",
+        "A-F008",
+        "A-F011",
+        "A-F015",
+        "A-F016"
+      ],
+      "note": "Only one vehicle is ever described, so one entity is the natural hypothesis; the frames do not prove it is the same real vehicle. Make, model and plate are never stated and must stay unknown."
+    }
+  ],
+  "expected_events": [
+    {
+      "event_ref": "A-EV01",
+      "type": "zone_empty_period",
+      "zone": "parking_lot",
+      "start_time": "2025-01-15T08:30:00Z",
+      "end_time": "2025-01-15T08:40:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "A-F001",
+        "A-F005"
+      ]
+    },
+    {
+      "event_ref": "A-EV02",
+      "type": "zone_empty_period",
+      "zone": "warehouse",
+      "start_time": "2025-01-15T08:32:00Z",
+      "end_time": "2025-01-15T09:12:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "A-F003",
+        "A-F009",
+        "A-F013",
+        "A-F019"
+      ],
+      "note": "Warehouse stays empty in every received frame; no gap exists, so the period is valid."
+    },
+    {
+      "event_ref": "A-EV03",
+      "type": "zone_empty_period",
+      "zone": "garage",
+      "start_time": "2025-01-15T08:33:00Z",
+      "end_time": "2025-01-15T09:13:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "A-F004",
+        "A-F010",
+        "A-F014",
+        "A-F020"
+      ]
+    },
+    {
+      "event_ref": "A-EV04",
+      "type": "zone_entry",
+      "zone": "main_gate",
+      "start_time": "2025-01-15T08:41:00Z",
+      "end_time": "2025-01-15T08:41:00Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F006"
+      ]
+    },
+    {
+      "event_ref": "A-EV05",
+      "type": "dwell",
+      "zone": "main_gate",
+      "start_time": "2025-01-15T08:41:00Z",
+      "end_time": "2025-01-15T08:41:40Z",
+      "timing": "sampled_span",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F006",
+        "A-F007"
+      ]
+    },
+    {
+      "event_ref": "A-EV06",
+      "type": "zone_exit",
+      "zone": "main_gate",
+      "start_time": "2025-01-15T08:41:40Z",
+      "end_time": "2025-01-15T08:51:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F007",
+        "A-F012"
+      ],
+      "note": "Left the gate zone somewhere inside this window; F012 first confirms the gate is clear."
+    },
+    {
+      "event_ref": "A-EV07",
+      "type": "zone_entry",
+      "zone": "parking_lot",
+      "start_time": "2025-01-15T08:42:30Z",
+      "end_time": "2025-01-15T08:42:30Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F008"
+      ]
+    },
+    {
+      "event_ref": "A-EV08",
+      "type": "dwell",
+      "zone": "parking_lot",
+      "start_time": "2025-01-15T08:42:30Z",
+      "end_time": "2025-01-15T09:00:00Z",
+      "timing": "estimated_span",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F008",
+        "A-F011",
+        "A-F015"
+      ],
+      "note": "Sightings are 450 s and 600 s apart, longer than the 180 s continuity tolerance, so presence between them is an estimate (estimated_span), not observed."
+    },
+    {
+      "event_ref": "A-EV09",
+      "type": "zone_exit",
+      "zone": "parking_lot",
+      "start_time": "2025-01-15T09:00:00Z",
+      "end_time": "2025-01-15T09:10:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F015",
+        "A-F017"
+      ]
+    },
+    {
+      "event_ref": "A-EV10",
+      "type": "zone_entry",
+      "zone": "main_gate",
+      "start_time": "2025-01-15T09:01:00Z",
+      "end_time": "2025-01-15T09:01:00Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F016"
+      ],
+      "note": "Same vehicle seen again at the gate, now leaving the property."
+    },
+    {
+      "event_ref": "A-EV11",
+      "type": "zone_exit",
+      "zone": "main_gate",
+      "start_time": "2025-01-15T09:01:00Z",
+      "end_time": "2025-01-15T09:11:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "suv_1"
+      ],
+      "evidence_frame_ids": [
+        "A-F016",
+        "A-F018"
+      ]
+    }
+  ],
+  "expected_gaps": [],
+  "expected_alerts": [],
+  "expected_non_alerts": [
+    {
+      "rule_id": "loitering",
+      "zone": "main_gate",
+      "frame_ids": [
+        "A-F006",
+        "A-F007"
+      ],
+      "reason": "A vehicle stopped at the gate for 40 s. The loitering rule applies to persons only, and 40 s is below the threshold anyway."
+    },
+    {
+      "rule_id": "restricted_zone_entry",
+      "zone": "warehouse",
+      "frame_ids": [
+        "A-F003",
+        "A-F009",
+        "A-F013",
+        "A-F019"
+      ],
+      "reason": "Warehouse was observed empty in every received frame; nothing entered it."
+    }
+  ],
+  "ingestion_issues": {},
+  "notes": [
+    "No monitoring gaps: the longest silence in any zone is exactly 1200 s, which does not exceed the assumed interval.",
+    "A fully normal visit must produce no alerts (false-positive baseline)."
+  ]
+}

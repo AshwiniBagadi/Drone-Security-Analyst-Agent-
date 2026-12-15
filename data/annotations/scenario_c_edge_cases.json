@@ -1,0 +1,385 @@
+{
+  "scenario_id": "scenario_c_edge_cases",
+  "disclaimer": "Hand-authored ground truth for a simulated evaluation scenario. These are the intended answers for the invented frames in data/raw/scenario_c_edge_cases.json, not real-world facts.",
+  "assumptions": {
+    "expected_frame_interval_s": 1200,
+    "gap_grace_period_s": 300,
+    "uncertain_confidence_below": 0.6,
+    "loitering": {
+      "zones": [
+        "main_gate"
+      ],
+      "object_types": [
+        "person"
+      ],
+      "threshold_s": 300,
+      "max_sighting_spacing_s": 180
+    },
+    "restricted_zone": {
+      "zones": [
+        "warehouse"
+      ],
+      "object_types": [
+        "person",
+        "car",
+        "suv",
+        "truck",
+        "van",
+        "vehicle"
+      ],
+      "min_confidence": 0.6
+    }
+  },
+  "expected_observations": [
+    {
+      "frame_id": "C-F001",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F002",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F003",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F004",
+      "kind": "detection",
+      "object_label": "person_1",
+      "object_type": "person",
+      "action": "stationary",
+      "note": "One of two objects in this frame."
+    },
+    {
+      "frame_id": "C-F004",
+      "kind": "detection",
+      "object_label": "truck_1",
+      "object_type": "truck",
+      "attributes": {
+        "color": "blue",
+        "make": "Ford",
+        "model": "F150"
+      },
+      "action": "stationary",
+      "unknown_attributes": [
+        "plate"
+      ],
+      "note": "Second object in the same frame."
+    },
+    {
+      "frame_id": "C-F005",
+      "kind": "detection",
+      "object_label": "vehicle_unk_1",
+      "object_type": "vehicle",
+      "visibility": "partial",
+      "unknown_attributes": [
+        "color",
+        "make",
+        "model",
+        "plate"
+      ],
+      "note": "Only part of a vehicle is visible. Category is 'vehicle' and every attribute must stay unknown. The duplicate copy of this frame must not create a second observation."
+    },
+    {
+      "frame_id": "C-F007",
+      "kind": "detection",
+      "object_label": "person_unc_1",
+      "object_type": "person",
+      "uncertain": true,
+      "note": "Text says it 'may be a person' or a shadow. Expect low confidence."
+    },
+    {
+      "frame_id": "C-F008",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F009",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F010",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F011",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F012",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "C-F013",
+      "kind": "empty"
+    }
+  ],
+  "expected_entities": [
+    {
+      "label": "person_1",
+      "object_type": "person",
+      "frame_ids": [
+        "C-F004"
+      ]
+    },
+    {
+      "label": "truck_1",
+      "object_type": "truck",
+      "attributes": {
+        "color": "blue",
+        "make": "Ford",
+        "model": "F150"
+      },
+      "frame_ids": [
+        "C-F004"
+      ]
+    },
+    {
+      "label": "vehicle_unk_1",
+      "object_type": "vehicle",
+      "frame_ids": [
+        "C-F005"
+      ],
+      "note": "Must not be merged with truck_1: nothing links them and attributes are unknown."
+    },
+    {
+      "label": "person_unc_1",
+      "object_type": "person",
+      "frame_ids": [
+        "C-F007"
+      ],
+      "note": "Uncertain detection; may not be a person at all."
+    }
+  ],
+  "expected_events": [
+    {
+      "event_ref": "C-EV01",
+      "type": "zone_empty_period",
+      "zone": "main_gate",
+      "start_time": "2025-01-18T03:40:00Z",
+      "end_time": "2025-01-18T03:49:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "C-F008",
+        "C-F011"
+      ],
+      "note": "C-F002 is not part of this period: an uncertain detection (C-F007) lies between."
+    },
+    {
+      "event_ref": "C-EV02",
+      "type": "zone_empty_period",
+      "zone": "garage",
+      "start_time": "2025-01-18T03:42:00Z",
+      "end_time": "2025-01-18T03:50:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "C-F009",
+        "C-F012"
+      ]
+    },
+    {
+      "event_ref": "C-EV03",
+      "type": "zone_entry",
+      "zone": "garage",
+      "start_time": "2025-01-18T03:31:30Z",
+      "end_time": "2025-01-18T03:31:30Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "person_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F004"
+      ]
+    },
+    {
+      "event_ref": "C-EV04",
+      "type": "zone_entry",
+      "zone": "garage",
+      "start_time": "2025-01-18T03:31:30Z",
+      "end_time": "2025-01-18T03:31:30Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "truck_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F004"
+      ]
+    },
+    {
+      "event_ref": "C-EV05",
+      "type": "zone_exit",
+      "zone": "garage",
+      "start_time": "2025-01-18T03:31:30Z",
+      "end_time": "2025-01-18T03:42:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "person_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F004",
+        "C-F009"
+      ],
+      "note": "Wide window: the garage was not observed between these two frames."
+    },
+    {
+      "event_ref": "C-EV06",
+      "type": "zone_exit",
+      "zone": "garage",
+      "start_time": "2025-01-18T03:31:30Z",
+      "end_time": "2025-01-18T03:42:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "truck_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F004",
+        "C-F009"
+      ],
+      "note": "Wide window, same reason as C-EV05."
+    },
+    {
+      "event_ref": "C-EV07",
+      "type": "zone_entry",
+      "zone": "parking_lot",
+      "start_time": "2025-01-18T03:35:00Z",
+      "end_time": "2025-01-18T03:35:00Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "vehicle_unk_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F005"
+      ],
+      "note": "Evidence is one frame; the duplicate copy adds nothing."
+    },
+    {
+      "event_ref": "C-EV08",
+      "type": "zone_exit",
+      "zone": "parking_lot",
+      "start_time": "2025-01-18T03:35:00Z",
+      "end_time": "2025-01-18T03:44:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "vehicle_unk_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F005",
+        "C-F010"
+      ]
+    },
+    {
+      "event_ref": "C-EV09",
+      "type": "zone_entry",
+      "zone": "main_gate",
+      "start_time": "2025-01-18T03:37:00Z",
+      "end_time": "2025-01-18T03:37:00Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "person_unc_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F007"
+      ],
+      "uncertain": true,
+      "note": "Low-confidence event."
+    },
+    {
+      "event_ref": "C-EV10",
+      "type": "zone_exit",
+      "zone": "main_gate",
+      "start_time": "2025-01-18T03:37:00Z",
+      "end_time": "2025-01-18T03:40:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "person_unc_1"
+      ],
+      "evidence_frame_ids": [
+        "C-F007",
+        "C-F008"
+      ],
+      "uncertain": true,
+      "note": "Low-confidence event."
+    }
+  ],
+  "expected_gaps": [
+    {
+      "gap_ref": "C-GAP01",
+      "zone": "warehouse",
+      "start_time": "2025-01-18T03:31:00Z",
+      "end_time": "2025-01-18T03:57:00Z",
+      "reason": "no_frames_in_interval",
+      "after_frame_id": "C-F003",
+      "before_frame_id": "C-F013",
+      "note": "1560 s without a warehouse frame; the limit is 1200 s expected interval + 300 s grace = 1500 s. The warehouse was empty at both ends but nothing may be concluded about the time between, so no empty period spans it."
+    },
+    {
+      "gap_ref": "C-GAP02",
+      "zone": null,
+      "start_time": "2025-01-18T03:35:00Z",
+      "end_time": "2025-01-18T03:37:00Z",
+      "reason": "missing_sequence",
+      "after_frame_id": "C-F005",
+      "before_frame_id": "C-F007",
+      "missing_sequences": [
+        6
+      ],
+      "note": "Sequence number 6 was never received; its zone is unknown."
+    }
+  ],
+  "expected_alerts": [],
+  "expected_non_alerts": [
+    {
+      "rule_id": "loitering",
+      "zone": "main_gate",
+      "frame_ids": [
+        "C-F007"
+      ],
+      "reason": "A single low-confidence sighting cannot show a dwell above the threshold."
+    },
+    {
+      "rule_id": "restricted_zone_entry",
+      "zone": "warehouse",
+      "frame_ids": [
+        "C-F003",
+        "C-F013"
+      ],
+      "reason": "The warehouse was empty in both received frames. The unobserved period between them is a monitoring gap, not evidence of entry or of emptiness."
+    },
+    {
+      "rule_id": "any_rule",
+      "zone": "parking_lot",
+      "frame_ids": [
+        "C-F005"
+      ],
+      "reason": "The duplicate delivery of C-F005 must not produce a second observation, event or alert."
+    }
+  ],
+  "ingestion_issues": {
+    "duplicate_frame_ids": [
+      "C-F005"
+    ],
+    "out_of_order_frame_ids": [
+      "C-F009"
+    ],
+    "missing_sequence_numbers": [
+      6
+    ],
+    "rejected_telemetry_ids": [
+      "C-T006"
+    ],
+    "frames_without_telemetry_ref": [
+      "C-F007"
+    ],
+    "frames_with_unusable_telemetry_ref": [
+      "C-F008",
+      "C-F011"
+    ]
+  },
+  "notes": [
+    "C-F009 (09:12) arrives after C-F010 (09:14) and must be placed in timestamp order.",
+    "C-F008 references C-T006, which is rejected (latitude 123.4, battery 140%); C-F011 references C-T099, which does not exist. Frames stay valid; only their telemetry is unusable.",
+    "Alerting on monitoring gaps is not assumed here; the gaps are expected as gap records only."
+  ]
+}

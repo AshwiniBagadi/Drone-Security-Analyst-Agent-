@@ -1,0 +1,466 @@
+{
+  "scenario_id": "scenario_b_security",
+  "disclaimer": "Hand-authored ground truth for a simulated evaluation scenario. These are the intended answers for the invented frames in data/raw/scenario_b_security.json, not real-world facts.",
+  "assumptions": {
+    "expected_frame_interval_s": 1200,
+    "gap_grace_period_s": 300,
+    "uncertain_confidence_below": 0.6,
+    "loitering": {
+      "zones": [
+        "main_gate"
+      ],
+      "object_types": [
+        "person"
+      ],
+      "threshold_s": 300,
+      "max_sighting_spacing_s": 180
+    },
+    "restricted_zone": {
+      "zones": [
+        "warehouse"
+      ],
+      "object_types": [
+        "person",
+        "car",
+        "suv",
+        "truck",
+        "van",
+        "vehicle"
+      ],
+      "min_confidence": 0.6
+    }
+  },
+  "expected_observations": [
+    {
+      "frame_id": "B-F001",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F002",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F003",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F004",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F005",
+      "kind": "detection",
+      "object_label": "person_1",
+      "object_type": "person",
+      "action": "moving"
+    },
+    {
+      "frame_id": "B-F006",
+      "kind": "detection",
+      "object_label": "person_1",
+      "object_type": "person",
+      "action": "moving"
+    },
+    {
+      "frame_id": "B-F007",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F008",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F009",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F010",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F011",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F012",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F013",
+      "kind": "detection",
+      "object_label": "person_2",
+      "object_type": "person",
+      "action": "stationary"
+    },
+    {
+      "frame_id": "B-F014",
+      "kind": "detection",
+      "object_label": "person_2",
+      "object_type": "person",
+      "action": "stationary"
+    },
+    {
+      "frame_id": "B-F015",
+      "kind": "detection",
+      "object_label": "person_2",
+      "object_type": "person",
+      "action": "moving",
+      "note": "Pacing back and forth."
+    },
+    {
+      "frame_id": "B-F016",
+      "kind": "detection",
+      "object_label": "person_2",
+      "object_type": "person",
+      "action": "stationary"
+    },
+    {
+      "frame_id": "B-F017",
+      "kind": "detection",
+      "object_label": "person_2",
+      "object_type": "person",
+      "note": "Text says only 'remains near the gate'; the action is not stated and must not be guessed."
+    },
+    {
+      "frame_id": "B-F018",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F019",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F020",
+      "kind": "detection",
+      "object_label": "person_3",
+      "object_type": "person",
+      "action": "entering"
+    },
+    {
+      "frame_id": "B-F021",
+      "kind": "detection",
+      "object_label": "person_3",
+      "object_type": "person",
+      "action": "moving"
+    },
+    {
+      "frame_id": "B-F022",
+      "kind": "empty"
+    },
+    {
+      "frame_id": "B-F023",
+      "kind": "empty"
+    }
+  ],
+  "expected_entities": [
+    {
+      "label": "person_1",
+      "object_type": "person",
+      "frame_ids": [
+        "B-F005",
+        "B-F006"
+      ],
+      "note": "Grey hoodie, walking past the gate."
+    },
+    {
+      "label": "person_2",
+      "object_type": "person",
+      "frame_ids": [
+        "B-F013",
+        "B-F014",
+        "B-F015",
+        "B-F016",
+        "B-F017"
+      ],
+      "note": "Dark jacket, staying at the gate."
+    },
+    {
+      "label": "person_3",
+      "object_type": "person",
+      "frame_ids": [
+        "B-F020",
+        "B-F021"
+      ],
+      "possible_same_as": [
+        "person_2"
+      ],
+      "note": "Dark jacket, in the warehouse 3.5 min after person_2 was last seen. Could be the same person, but the text does not prove it; a system must not assert identity."
+    }
+  ],
+  "expected_events": [
+    {
+      "event_ref": "B-EV01",
+      "type": "zone_empty_period",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:23:30Z",
+      "end_time": "2025-01-16T18:34:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "B-F007",
+        "B-F012"
+      ]
+    },
+    {
+      "event_ref": "B-EV02",
+      "type": "zone_empty_period",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:44:00Z",
+      "end_time": "2025-01-16T18:50:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "B-F018",
+        "B-F023"
+      ]
+    },
+    {
+      "event_ref": "B-EV03",
+      "type": "zone_empty_period",
+      "zone": "parking_lot",
+      "start_time": "2025-01-16T18:16:00Z",
+      "end_time": "2025-01-16T18:45:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "B-F002",
+        "B-F008",
+        "B-F011",
+        "B-F019"
+      ],
+      "note": "Spans local midnight; the UTC date does not change, the local date does. Neither may break the interval."
+    },
+    {
+      "event_ref": "B-EV04",
+      "type": "zone_empty_period",
+      "zone": "warehouse",
+      "start_time": "2025-01-16T18:17:00Z",
+      "end_time": "2025-01-16T18:26:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "B-F003",
+        "B-F009"
+      ]
+    },
+    {
+      "event_ref": "B-EV05",
+      "type": "zone_empty_period",
+      "zone": "garage",
+      "start_time": "2025-01-16T18:18:00Z",
+      "end_time": "2025-01-16T18:48:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [],
+      "evidence_frame_ids": [
+        "B-F004",
+        "B-F010",
+        "B-F022"
+      ]
+    },
+    {
+      "event_ref": "B-EV06",
+      "type": "zone_entry",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:22:00Z",
+      "end_time": "2025-01-16T18:22:00Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "person_1"
+      ],
+      "evidence_frame_ids": [
+        "B-F005"
+      ]
+    },
+    {
+      "event_ref": "B-EV07",
+      "type": "dwell",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:22:00Z",
+      "end_time": "2025-01-16T18:22:40Z",
+      "timing": "sampled_span",
+      "entity_labels": [
+        "person_1"
+      ],
+      "evidence_frame_ids": [
+        "B-F005",
+        "B-F006"
+      ],
+      "note": "40 s total: a person walking past, near midnight."
+    },
+    {
+      "event_ref": "B-EV08",
+      "type": "zone_exit",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:22:40Z",
+      "end_time": "2025-01-16T18:23:30Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "person_1"
+      ],
+      "evidence_frame_ids": [
+        "B-F006",
+        "B-F007"
+      ]
+    },
+    {
+      "event_ref": "B-EV09",
+      "type": "zone_entry",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:35:00Z",
+      "end_time": "2025-01-16T18:35:00Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "person_2"
+      ],
+      "evidence_frame_ids": [
+        "B-F013"
+      ]
+    },
+    {
+      "event_ref": "B-EV10",
+      "type": "dwell",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:35:00Z",
+      "end_time": "2025-01-16T18:42:30Z",
+      "timing": "sampled_span",
+      "entity_labels": [
+        "person_2"
+      ],
+      "evidence_frame_ids": [
+        "B-F013",
+        "B-F014",
+        "B-F015",
+        "B-F016",
+        "B-F017"
+      ],
+      "note": "450 s of continuous presence (all sightings 90-120 s apart, within the 180 s tolerance)."
+    },
+    {
+      "event_ref": "B-EV11",
+      "type": "zone_exit",
+      "zone": "main_gate",
+      "start_time": "2025-01-16T18:42:30Z",
+      "end_time": "2025-01-16T18:44:00Z",
+      "timing": "within_window",
+      "entity_labels": [
+        "person_2"
+      ],
+      "evidence_frame_ids": [
+        "B-F017",
+        "B-F018"
+      ]
+    },
+    {
+      "event_ref": "B-EV12",
+      "type": "zone_entry",
+      "zone": "warehouse",
+      "start_time": "2025-01-16T18:46:00Z",
+      "end_time": "2025-01-16T18:46:00Z",
+      "timing": "first_seen",
+      "entity_labels": [
+        "person_3"
+      ],
+      "evidence_frame_ids": [
+        "B-F020"
+      ]
+    },
+    {
+      "event_ref": "B-EV13",
+      "type": "dwell",
+      "zone": "warehouse",
+      "start_time": "2025-01-16T18:46:00Z",
+      "end_time": "2025-01-16T18:47:00Z",
+      "timing": "sampled_span",
+      "entity_labels": [
+        "person_3"
+      ],
+      "evidence_frame_ids": [
+        "B-F020",
+        "B-F021"
+      ]
+    }
+  ],
+  "expected_gaps": [],
+  "expected_alerts": [
+    {
+      "alert_ref": "B-AL01",
+      "rule_id": "loitering",
+      "severity": "medium",
+      "zone": "main_gate",
+      "trigger_frame_id": "B-F016",
+      "event_refs": [
+        "B-EV10"
+      ],
+      "entity_labels": [
+        "person_2"
+      ],
+      "note": "Local time 00:11:00. Sightings are at most 120 s apart (tolerance 180 s), so presence is continuous; dwell is 360 s at B-F016, the first sighting at or above the 300 s threshold. At B-F015 it is only 240 s."
+    },
+    {
+      "alert_ref": "B-AL02",
+      "rule_id": "restricted_zone_entry",
+      "severity": "high",
+      "zone": "warehouse",
+      "trigger_frame_id": "B-F020",
+      "event_refs": [
+        "B-EV12"
+      ],
+      "entity_labels": [
+        "person_3"
+      ],
+      "note": "Warehouse is a configured restricted zone and a person is an applicable object type. The detection is not low-confidence."
+    }
+  ],
+  "expected_non_alerts": [
+    {
+      "rule_id": "loitering",
+      "zone": "main_gate",
+      "frame_ids": [
+        "B-F005",
+        "B-F006"
+      ],
+      "reason": "A person walked past for 40 s, shortly before local midnight. Time of day alone is not suspicious; the dwell is far below the 300 s threshold."
+    },
+    {
+      "rule_id": "loitering",
+      "zone": "main_gate",
+      "frame_ids": [
+        "B-F013",
+        "B-F014",
+        "B-F015"
+      ],
+      "reason": "Dwell is 0 s, 120 s and 240 s at these frames, all below the threshold, so no alert yet."
+    },
+    {
+      "rule_id": "loitering",
+      "zone": "main_gate",
+      "frame_ids": [
+        "B-F017"
+      ],
+      "reason": "Same continuous presence already alerted at B-F016; a repeat alert would be a duplicate."
+    },
+    {
+      "rule_id": "loitering",
+      "zone": "warehouse",
+      "frame_ids": [
+        "B-F020",
+        "B-F021"
+      ],
+      "reason": "The warehouse is not a loitering zone; it is handled by restricted_zone_entry."
+    },
+    {
+      "rule_id": "restricted_zone_entry",
+      "zone": "main_gate",
+      "frame_ids": [
+        "B-F005",
+        "B-F013"
+      ],
+      "reason": "The main gate is not a restricted zone."
+    }
+  ],
+  "ingestion_issues": {},
+  "notes": [
+    "Behaviour and configured thresholds decide alerts. The first person is seen at 23:52 and raises nothing; the second is seen at 00:05 and does.",
+    "The scenario crosses midnight (2025-01-16 to 2025-01-17)."
+  ]
+}

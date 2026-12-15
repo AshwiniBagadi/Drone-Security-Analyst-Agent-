@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aeris"
+version = "0.1.0"
+description = "AERIS - drone security analyst agent prototype"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.6",
+    "tzdata>=2024.1",  # IANA timezone database; Windows has none (needed for Asia/Kolkata)
+]
+
+[project.optional-dependencies]
+# Install only when the corresponding stage is implemented.
+llm = ["anthropic>=0.40"]
+dashboard = ["streamlit>=1.35"]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+markers = [
+    "live_llm: needs a real API key; skipped by default",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "dashboard"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
