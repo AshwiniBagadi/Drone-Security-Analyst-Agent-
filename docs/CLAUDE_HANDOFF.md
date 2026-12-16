@@ -1,15 +1,15 @@
 # Claude → ChatGPT Handoff
 
-## Current state (as of Phase 11I.2.2) — read this first
+## Current state (as of the deployment audit, 2026-12-16) — read this first
 
 Sections further down are a dated history. Where they disagree with this block, this block is right.
 
 | | |
 |---|---|
 | Tests | `pytest -q`: **1288 passed, 2 skipped** (opt-in live Gemini tests); `ruff check .` passed; `ruff format --check .`: 174 files formatted |
-| Git | branch `main`; last commit `6f15145` (user). Nothing staged, committed or pushed by Claude. Uncommitted (11I.2 refinements, 11I.2.1, 11I.2.2): 7 modified, 3 new |
+| Git | `main` at `b90eb2b`, equal to GitHub. Uncommitted: the audit's changes (see the audit section) |
 | Gemini | tested with a fake SDK only since the two Phase 10A live tests; analyst filter safety never tried against the live service |
-| Deployment | Docker image and Render blueprint unbuilt and undeployed |
+| Deployment | Docker image built and run locally; **not deployed to Render** |
 
 **Analyst filters**
 | | Mock | Gemini |
@@ -21,7 +21,85 @@ Sections further down are a dated history. Where they disagree with this block, 
 | Question with no filter | unfiltered | the model chooses; labelled "Filters chosen by the model, not enforced" |
 | The wording of the answer | composed from records | the model's own words; **not** verified against the filters |
 
-## Phase 11I.2.2 — Unrecognised conditions are refused for Gemini (latest; awaiting review)
+
+## Final review of the audit changes (latest; 2026-12-16; awaiting your Git review)
+
+**Reviewed:** the full diff of `Dockerfile`, `render.yaml`, `README.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CLAUDE_HANDOFF.md`, `docs/SUBMISSION_CHECKLIST.md`. No functionality removed; no application code or tests changed.
+
+**Corrections:**
+- README said later pushes do not deploy. True for code only: Render syncs `render.yaml` changes automatically unless the Blueprint's Auto Sync is off ([Render docs](https://render.com/docs/infrastructure-as-code)). README, the `render.yaml` comment and the local notes now say so.
+- README Render steps rewritten for a beginner (account, Connect, branch, Deploy Blueprint, where to confirm demo mode).
+- README wake-up time now matches Render's wording (about a minute).
+- `CLAUDE.md` still listed Docker verification as deferred; removed.
+- Checklist said to leave `.claude/` out; `.claude/launch.json` is already tracked.
+
+**Rechecked:** image has `AERIS_DEMO_MODE=true`, user `aeris`, `$PORT` in both start command and health check; `render.yaml` sets demo mode and no secret; 0 staged, 194 tracked, 0 untracked; `.env`, database, `.venv` and `PROJECT_NOTES.md` are ignored and untracked. No test reads any of the changed files.
+
+**Commands:** `.venv/Scripts/python.exe -m pytest -q`: **1288 passed, 2 skipped**; `ruff check .` passed; `ruff format --check .`: 174 files already formatted. Docker was not rebuilt: since the audit's build, the only change to a build or deploy file is a `render.yaml` comment.
+
+**Not validated:** Render has not read the Blueprint and nothing is deployed. The dashboard button names come from Render's documentation, not from clicking through.
+
+**Remaining:** commit and push; create the Blueprint; verify the public URL; screenshots, report and demo video (none exist yet).
+
+**Git status:** `main` at `b90eb2b`; modified, unstaged: the seven files above.
+
+---
+
+## Deployment readiness audit (2026-12-16)
+
+### 1. Summary
+The repository is ready for a manual Render Blueprint deployment once the changes below are committed and pushed. The Docker image was built and run. Nothing was deployed.
+
+### 2. Repository
+`HEAD` `b90eb2b` equals GitHub `refs/heads/main` (`git ls-remote`). The tree was clean at the start: no untracked files, 194 tracked. Ignored local files: `.env`, `.venv`, caches, `aeris.egg-info`, `data/processed/aeris.db`, the assignment PDF, `docs/PROJECT_NOTES.md`. None of these should be published. `.claude/launch.json`, `CLAUDE.md` and this handoff are tracked and public; keep them only if you want reviewers to see them.
+
+### 3. Required files
+Present and tracked: `Dockerfile`, `.dockerignore`, `render.yaml`, `.streamlit/config.toml`, `src/`, `tests/`, `docs/`, `requirements.txt`, `pyproject.toml`, `README.md`, `config/property.json`, `data/raw/`.
+
+### 4. Security
+- `.env` is ignored (`.gitignore:18`), not tracked, and no `.env` other than `.env.example` appears in any commit. It was not opened.
+- Pattern scan of all 223 file versions in 6 commits (Google, OpenAI/Anthropic, GitHub, AWS, Slack keys, private keys, assigned keys): matches only in three test files, all labelled fake. gitleaks/trufflehog are not installed, so this is a regex scan, not a full scanner.
+- No key in source, config, Docker or Render files. `.env` is excluded from the build context and none was found in the image.
+- An earlier GitHub alert on a fake test key may still show in old history; close it as "Used in tests" if still open.
+
+### 5. Docker
+Correct: Python 3.13 slim, pinned dependencies, `/app`, demo mode default, user 10001, `0.0.0.0`, `$PORT`, health check. **Changed:** the image kept a leftover `build/` copy of the source; the install step now removes it.
+
+### 6. Render
+`type: web`, `runtime: docker`, `plan: free`, `healthCheckPath`, `envVars` match Render's Blueprint reference. **Changed:** deprecated `autoDeploy: false` to `autoDeployTrigger: "off"`. No secret is needed. Render has not validated the file.
+
+### 7. Public demo (checked in the container)
+Six pages loaded without exceptions; banner says read-only and not live; analyst offers only Mock; both alerts show "cannot be acknowledged or resolved" with no buttons; a direct `DELETE` failed ("attempt to write a readonly database"); re-running preparation reported all three scenarios unchanged; no `.env` is read in demo mode (code) or present (image).
+
+### 8. Dependencies and startup
+`pip check` clean; installed versions equal `requirements.txt`. Container healthy on `PORT=10000`, also after a restart; with 0.1 CPU and 512 MB healthy after about 87 s, about 81 MB used, no out-of-memory kill. `google-genai` is installed but unused in demo mode; removing it would shrink the image and break optional Gemini there.
+
+### 9. Commands and results
+- `.venv/Scripts/python.exe -m pytest -q`: **1288 passed, 2 skipped** (opt-in live tests).
+- `.venv/Scripts/python.exe -m ruff check .`: passed. `ruff format --check .`: 174 files already formatted.
+- `.venv/Scripts/python.exe -m pip check`: no broken requirements.
+- `docker build -t aeris:audit .` (succeeded), `docker run` with `-e PORT=10000`, and again with `--cpus 0.1 --memory 512m`; `curl .../_stcore/health` returned `ok`.
+- Test containers removed. The image `aeris:audit` remains on this machine.
+
+### 10. Verified and not verified
+Verified: local build and run, demo restrictions, desktop 1440x900, the alerts list at 375x812. Not verified: Render itself (build, health check, wake-up), other pages at mobile width in the container, concurrent visitors, live Gemini.
+
+### 11. Blockers
+None found in code or configuration. Deployment needs your commit and push first.
+
+Known and accepted: no authentication or rate limiting on the public demo; sleeping free instance; temporary filesystem.
+
+### 12. Next steps
+Review, commit, push, create the Blueprint (README, "Deployment"), verify the URL, then add it to `README.md` and `docs/SUBMISSION_CHECKLIST.md`.
+
+### 13. Git status
+Nothing staged, committed or pushed by Claude. Modified: `Dockerfile`, `render.yaml`, `README.md`, `CLAUDE.md`, `docs/ARCHITECTURE.md`, `docs/CLAUDE_HANDOFF.md`, `docs/SUBMISSION_CHECKLIST.md`. `docs/PROJECT_NOTES.md` stays ignored.
+
+---
+
+## Phase 11I.2.2 — Unrecognised conditions are refused for Gemini (awaiting review)
+
+> **Historical record.** Its Git status and the "Docker unverified" note are as of that phase. See **Current state**.
 
 ### 1. Work completed
 A question containing a word AERIS cannot account for is now refused before Gemini is called, and the word is named. Before, "Show the riskiest alerts" went to Gemini, which could rank by its own idea of risk.

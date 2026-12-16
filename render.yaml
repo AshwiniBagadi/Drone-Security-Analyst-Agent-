@@ -4,7 +4,7 @@ services:
     name: aeris-demo
     runtime: docker
     plan: free
-    autoDeploy: false # deploy only when you press the button
+    autoDeployTrigger: "off" # code pushes do not deploy (Blueprint changes still sync; see README)
     healthCheckPath: /_stcore/health
     envVars:
       - key: AERIS_DEMO_MODE

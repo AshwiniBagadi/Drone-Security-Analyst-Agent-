@@ -43,8 +43,8 @@ The report carries significant weight. Suggested sections:
 
 - [ ] `pytest`, `ruff check`, `ruff format --check` pass on the committed code
 - [ ] No key, `.env`, database or private document in the repository
-- [ ] `git status` reviewed; `.claude/` left out unless you want it
-- [ ] `docker build` and `docker run` succeed somewhere with Docker
+- [ ] `git status` reviewed; `.claude/launch.json` is already tracked, so keep or remove it deliberately
+- [x] `docker build` and `docker run` succeed somewhere with Docker (local, 2026-12-16)
 - [ ] Deployment opens in a private window, shows "public demo, read-only", offers only Mock, and has no Acknowledge / Resolve buttons
 - [ ] All three links open while signed out
 - [ ] Video is within 5–8 minutes and audible

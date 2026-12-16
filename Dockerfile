@@ -13,7 +13,7 @@ COPY dashboard ./dashboard
 COPY .streamlit ./.streamlit
 COPY config ./config
 COPY data/raw ./data/raw
-RUN pip install --no-deps .
+RUN pip install --no-deps . && rm -rf build src/*.egg-info
 
 # Run as an unprivileged user; only the database directory is writable.
 RUN useradd --create-home --uid 10001 aeris && mkdir -p /app/var && chown aeris /app/var

@@ -92,4 +92,4 @@ The agent returns text, evidence references and a record of its tool calls, but 
 
 ## Deployment
 
-One container: `python -m aeris.app.prepare` seeds the database, then Streamlit starts. Demo mode is the image default. The image and `render.yaml` are untested; hosted filesystems should be treated as temporary.
+One container: `python -m aeris.app.prepare` seeds the database, then Streamlit starts. Demo mode is the image default. The image was built and run locally on 2026-12-16; `render.yaml` has not been run by Render; hosted filesystems should be treated as temporary.

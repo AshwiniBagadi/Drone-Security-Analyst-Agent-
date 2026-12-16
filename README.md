@@ -109,6 +109,8 @@ Each alert stores its reason, recommended action, severity rationale, events, ob
 
 ## Installation
 
+Prerequisites: Python 3.11 or newer and Git. Docker is needed only for the container.
+
 Windows PowerShell, from the repository root:
 
 ```powershell
@@ -135,7 +137,7 @@ Open http://localhost:8501. No API key is needed. On first run the three scenari
 |---|---|
 | `AERIS_DEMO_MODE` | `true` = read-only public demo |
 | `AERIS_DB_PATH` | Database file (default `data/processed/aeris.db`) |
-| `AERIS_DATA_DIR` | Data directory (default `data`) |
+| `AERIS_DATA_DIR` | Scenario input directory (default `data/raw`) |
 | `AERIS_CONFIG` | Property configuration (default `config/property.json`) |
 
 Local mode allows alert acknowledge/resolve and has **no authentication**. Do not expose it to the internet.
@@ -205,23 +207,58 @@ No false positives were recorded in any row. The two C events not reported as co
 
 ## Docker
 
-The image runs in demo mode by default, as a non-root user, with a health check.
+You need [Docker Desktop](https://www.docker.com/products/docker-desktop/) (or Docker Engine), running. No API key, `.env` file or local Python is needed. The image runs in demo mode by default, as a non-root user, with a health check.
 
-**These commands have not been run by the author: Docker was not available, so the image is unbuilt and unverified.**
+Build it from the repository root. The first build downloads the Python base image and the pinned packages:
 
 ```powershell
 docker build -t aeris .
 ```
 
+Run it, then open http://localhost:8501 (stop your local dashboard first if it uses that port):
+
 ```powershell
-docker run --rm -p 8501:8501 aeris
+docker run --rm -p 127.0.0.1:8501:8501 aeris
 ```
 
-## Deployment
+Check the health endpoint from a second terminal. It should print `ok`:
 
-`render.yaml` describes one Docker web service on Render in demo mode, with automatic deploys off. **It has not been deployed or validated.** To use it: push the repository to GitHub, create a Blueprint in Render from it, and deploy manually.
+```powershell
+curl.exe http://localhost:8501/_stcore/health
+```
 
-The database is built from the scenario files when the container starts. Treat the hosting filesystem as temporary: a redeploy or restart may start from a fresh database. This is harmless for the read-only demo, but it means AERIS cannot keep operator alert history on such hosting.
+### Verify public demo mode
+
+1. The log starts with three `created` lines and `Demo mode: on (read-only, mock only)`.
+2. The banner on each page says "public demo, read-only" and that this is not a live drone feed.
+3. Open an alert: there are no Acknowledge or Resolve buttons.
+4. The AI Security Analyst offers only Mock.
+
+**Last checked 2026-12-16** (Docker 29.10.2, Windows, Linux containers): the image built (about 880 MB) and ran healthy, the four checks above passed, and a direct database write was refused. With `--cpus 0.1 --memory 512m` it became healthy after about 87 seconds.
+
+## Deployment (Render)
+
+`render.yaml` is a Render Blueprint for one free Docker web service in demo mode. **AERIS has not been deployed, so the Blueprint has not been run by Render.**
+
+1. Optionally run the Docker checks above. Then commit your changes and push them to the `main` branch on GitHub: Render builds what is on GitHub, not what is on your computer.
+2. Create a [Render](https://render.com) account and sign in to the [dashboard](https://dashboard.render.com).
+3. Choose **New > Blueprint**, then **Connect** next to this repository (allow Render to access it in GitHub if asked).
+4. Give the Blueprint a name and pick the `main` branch. Leave the Blueprint path as `render.yaml`.
+5. The list of changes should show one new web service, `aeris-demo`. Do **not** add `GEMINI_API_KEY` or any other secret.
+6. Click **Deploy Blueprint**. This starts the first deploy.
+7. Open the service's **Environment** page and confirm `AERIS_DEMO_MODE` is `true`. The service URL is shown at the top of the service page.
+
+**Updating later.** Pushing code does not redeploy (`autoDeployTrigger: "off"`): use **Manual Deploy** on the service. A push that changes `render.yaml` is different: Render applies it automatically unless you set **Auto Sync** to **No** in the Blueprint's settings.
+
+Render supplies `PORT` (10000 by default); the container reads it.
+
+### Verify the deployment
+
+Open the service URL in a private browser window and repeat the four demo-mode checks. `<service URL>/_stcore/health` should print `ok`. In the Render logs, look for `Demo mode: on (read-only, mock only)`.
+
+### Free plan behaviour
+
+As documented by Render on 2026-12-16 (see [Render's free plan page](https://render.com/docs/free)): 512 MB RAM and 0.1 CPU; the service sleeps after 15 minutes without traffic and takes about a minute to wake (AERIS also starts up again, so allow a little longer); the filesystem is temporary; 750 instance hours per month per workspace. AERIS rebuilds its database from the scenario files on each start, which is fine for a read-only demo but means it cannot keep operator alert history on such hosting. Open the site a few minutes before showing it to someone.
 
 **Public demo URL:** *not deployed yet.*
 

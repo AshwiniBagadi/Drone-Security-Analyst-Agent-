@@ -48,7 +48,7 @@ Principles:
 
 **[APPROVED]:** Python 3.11+ · Pydantic v2 · SQLite + FTS5 · Streamlit dashboard · pytest · Ruff (lint + format) · Anthropic Claude API behind an independent `LLMClient` abstraction · Docker · Render (initial deployment target).
 
-**[DEFERRED]:** LangChain/LangGraph; FastAPI/REST layer (not in approved stack — add only if needed); real video/VLM perception; embeddings/vector search; full dataset expansion (start with 3 scenarios); Docker build verification (Docker not installed locally); Render deployment.
+**[DEFERRED]:** LangChain/LangGraph; FastAPI/REST layer (not in approved stack — add only if needed); real video/VLM perception; embeddings/vector search; full dataset expansion (start with 3 scenarios); Render deployment.
 
 **Dependencies (pyproject.toml):** core `pydantic`, `tzdata` (IANA timezone data; required on Windows); extras `llm` (anthropic), `dashboard` (streamlit), `dev` (pytest, ruff). `requirements.txt` mirrors runtime deps for Docker. Streamlit/anthropic are declared but installed only when their stage is built.
 
@@ -228,7 +228,7 @@ Commands (use the project venv `.venv`): `python -m pytest` · `python -m ruff c
 ## 25. Hardening, demo mode and deployment (Phase 11G) — [IMPLEMENTED; design choices PROPOSED pending review]
 - `AERIS_DEMO_MODE` (real environment variable; any value other than empty/0/false/no/off is on): UI database sessions are `query_only`, `change_alert_status` refuses, no action buttons, Mock only, no key or `.env` read. Only startup seeding opens a writable session (`database_session(seeding=True)`).
 - `python -m aeris.app.prepare` seeds idempotently (never `replace=True`) before Streamlit starts in the image.
-- Docker image (demo mode by default, non-root, health check) and `render.yaml` exist but are **UNBUILT / NOT DEPLOYED**. Hosted filesystems are treated as temporary.
+- Docker image (demo mode by default, non-root, health check): built and run locally on 2026-12-16. `render.yaml` is **NOT DEPLOYED**. Hosted filesystems are treated as temporary.
 - Public docs: `README.md`, `docs/ARCHITECTURE.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`.
 
 ## 26. Client experience (Phase 11H) — [IMPLEMENTED; design choices PROPOSED pending review]
