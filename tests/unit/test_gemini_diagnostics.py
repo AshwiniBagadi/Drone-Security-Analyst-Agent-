@@ -290,9 +290,7 @@ def real_sdk_client(monkeypatch):
     monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{server.server_port}")
     _Handler.log = []
     sleeps = []
-    client = GeminiLLMClient(
-        "AIzaFAKEFAKEFAKEFAKEFAKEFAKEFAKE12345", "gemini-3.8-flash", sleep=sleeps.append
-    )
+    client = GeminiLLMClient(SECRET, "gemini-3.8-flash", sleep=sleeps.append)
     yield client, _Handler, sleeps
     server.shutdown()
 

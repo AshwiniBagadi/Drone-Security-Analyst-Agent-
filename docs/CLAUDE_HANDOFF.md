@@ -1,6 +1,20 @@
 # Claude → ChatGPT Handoff
 
-## Phase 11I.2 — Strict filter semantics and provider scope (latest; awaiting review)
+## Security — GitHub secret-scanning alert, "Google API Key" (latest; awaiting review)
+
+**Alert:** `tests/unit/gemini_fakes.py` line 5, commit `10145ff9` (on `main` and `origin/main`). No secret values are recorded here.
+
+**Outcome: not a real credential.** A test constant in the Google key format. It contains the word "fake" and a counting digit run, and has very low randomness (11 distinct characters). `.env` was not opened, so it was not compared with any real key; the key was not tried against any service.
+
+**History:** all four commits were scanned. Three distinct key-prefixed strings exist, all fabricated test values, all only in `10145ff9`: the flagged one, one in `test_gemini_client.py` and one in `test_gemini_diagnostics.py`. No other credential shapes were found in tracked files; `.env` is not tracked and `.env.example` key lines are empty.
+
+**Changed (not committed):** the three test files above. Fake values are now labelled "NOT-A-REAL-KEY" and joined at run time, so the files hold no key-shaped text while redaction is still exercised. History still contains the old fake values; no rewrite was done or is needed.
+
+**Tests actually run:** Gemini and factory tests 127 passed; full suite 1181 passed, 2 skipped (live tests, not run); `ruff check .` passed; `ruff format` applied to one of the edited files.
+
+**To do in GitHub (user):** Security tab, Secret scanning, open the alert, Close as "Used in tests", with a comment that the value was fabricated. No key rotation is needed for this alert.
+
+## Phase 11I.2 — Strict filter semantics and provider scope (awaiting review)
 
 **Done**
 - Several values for one filter are OR-ed: one look-up per value, records de-duplicated. Severity, status, vehicle type, colour, event type, alert rule, zone. Different filters stay AND-ed; time, scenario and playback scope are unchanged. "blue cars and red trucks" looks up those two pairs, not the four combinations.

@@ -407,7 +407,8 @@ def test_errors_never_contain_the_key_provider_text_or_a_traceback_cause():
 
 def test_redact_removes_known_and_key_shaped_secrets():
     assert SECRET not in redact(f"x {SECRET} y")
-    assert "AIzaSyABCDEFGHIJKLMNOPQRSTUV" not in redact("k=AIzaSyABCDEFGHIJKLMNOPQRSTUV")
+    other = "".join(("AI", "za", "-NOT-A-REAL-KEY-second-fake"))  # not the known secret
+    assert other not in redact(f"k={other}")
     assert redact("a SECRETVALUE b", "SECRETVALUE") == "a [REDACTED] b"
 
 

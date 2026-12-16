@@ -2,7 +2,9 @@
 
 from typing import Any
 
-SECRET = "AIzaSyFAKEFAKEFAKEFAKEFAKEFAKEFAKE12345"
+# Not a credential. It has the key prefix so redaction is exercised, and is joined at run time
+# so that no key-shaped text is stored in the repository.
+SECRET = "".join(("AI", "za", "-NOT-A-REAL-KEY-unit-tests-only"))
 
 
 class FakeInteractions:
