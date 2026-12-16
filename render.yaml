@@ -1,0 +1,11 @@
+# Render Blueprint for the public demo. Creating the service is a manual step (see README).
+services:
+  - type: web
+    name: aeris-demo
+    runtime: docker
+    plan: free
+    autoDeploy: false # deploy only when you press the button
+    healthCheckPath: /_stcore/health
+    envVars:
+      - key: AERIS_DEMO_MODE
+        value: "true"

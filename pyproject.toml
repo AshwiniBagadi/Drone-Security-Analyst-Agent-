@@ -14,9 +14,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Install only when the corresponding stage is implemented.
+# Reserved for a possible Anthropic provider; nothing imports it today.
 llm = ["anthropic>=0.40"]
-dashboard = ["streamlit>=1.35"]
+gemini = ["google-genai>=2.3.0"]  # Gemini Developer API (Interactions API needs >= 2.3.0)
+dashboard = ["streamlit>=1.68"]  # floor = the version the dashboard is tested with
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [tool.setuptools.packages.find]

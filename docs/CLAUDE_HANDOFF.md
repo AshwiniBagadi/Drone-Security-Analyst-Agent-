@@ -1,5 +1,1000 @@
 # Claude → ChatGPT Handoff
 
+## Phase 11I.2 — Strict filter semantics and provider scope (latest; awaiting review)
+
+**Done**
+- Several values for one filter are OR-ed: one look-up per value, records de-duplicated. Severity, status, vehicle type, colour, event type, alert rule, zone. Different filters stay AND-ed; time, scenario and playback scope are unchanged. "blue cars and red trucks" looks up those two pairs, not the four combinations.
+- A filter that cannot be applied refuses the question (no look-up): it is unclear which part it belongs to ("blue cars and trucks"), the subject has no such filter ("show high vehicles", "alerts for a person", "low confidence alerts"), a place or time on a keyword search, or more than 20 look-ups.
+- Words that were silently ignored are now read: unresolved/open/active/outstanding (= new or acknowledged), severe, minor, purple/pink/maroon/beige.
+- A date after two places ("gate and warehouse on 17 January") is no longer read as an unknown part.
+- A named scenario now narrows Mock **and** Gemini, before any model call, through `ScopedHistory`. A scenario outside the dashboard scope is refused without calling the model. Naming one never widens the scope. The answer's "Context" line names the scenario searched.
+- An unclear scenario mention ("scenarios a to c", "the second scenario", "B scenario", or a negation next to a scenario) is refused for both providers.
+
+**Supersedes 11I.1:** two values no longer drop the filter; Gemini is now narrowed.
+
+**Files:** `src/aeris/llm/intents.py`, `src/aeris/app/analyst.py`, `src/aeris/app/answer_view.py` (merges one vehicle's sightings across look-ups; `refused` flag), `dashboard/screens/analyst.py` (context line), `dashboard/screens/answers.py` (per-subject counts, "Not searched" chip, partial-failure wording), `tests/unit/test_analyst_filters.py` (new), `test_analyst_safety.py`, `test_dashboard_analyst.py`. No change to ingestion, perception, reasoning, alert rules, data, ground truth, schema, tools, agent loop or theme. No new dependencies.
+
+**Tests actually run:** `python -m pytest -q` 1181 passed, 2 skipped (opt-in live Gemini tests); `ruff check .` passed; `ruff format --check .` 171 files formatted.
+
+**Browser checks (performed):** temporary local harness on port 8611 with a **fake** Gemini SDK, a fake key, `.env` reading stubbed out and a throwaway database; no live request. Harness, database and temporary `launch.json` entry removed afterwards.
+- 1440x900, full page: multi severity, multi vehicle type, two zones, scenario B under All, unsupported combinations, multi-subject (Mock); scenario B, unclear scenario, provider rate-limit error (fake Gemini); scenario B under scope A refused.
+- 1440x900 drawer: scenario C (Mock and fake Gemini), provider error.
+- 375x812 drawer: scenario B, unclear scenario and provider error (fake Gemini); multi severity, types, zones, refusal, multi-subject (Mock). 375x812 full page: severity + zones, refusal, scenario B.
+- No page or drawer overflow measured, no Streamlit exception. Checks were mostly scripted text and width measurements, with a few screenshots.
+
+**Limitations**
+- The Mock is still keyword rules. Words it does not know as filters (for example "latest", "first", adjectives outside the lists) are ignored, so a question using them can get the unfiltered list.
+- Negation next to a scenario name is refused for Gemini too, even if the negation is about something else.
+- "scenario" used in another sense is refused.
+- Filters other than scenario are only enforced for the Mock; Gemini chooses its own tool arguments.
+- Gemini was tested with a fake SDK only; live behaviour is unverified.
+- Moving to another page resets the provider choice to Mock (seen in the browser; not changed here).
+
+**Git:** branch `main`, nothing staged, nothing committed or pushed. `git status --short`: 65 entries. Restart a running dashboard to load the changes.
+
+**Next:** your review.
+
+## Phase 11I.1 — Analyst query safety and several subjects (awaiting review)
+
+Offline Mock only, unless stated. Supersedes these 11I limitations: negations answered as positive, one of two subjects answered, two places widened to all zones.
+
+### 1. Negations
+Any negating wording is refused before any look-up: not, no, n't (also "dont", "wasnt"), never, none, nothing, without, except, excluding, but, outside, other than, apart from, rather than, instead of, zero, free of, clear of, omit, ignore, skip, hide, lacking, unaffected, non-.
+This is deliberately blunt: "periods that were not monitored" and "alerts not acknowledged" are refused too (say "monitoring gaps", "unacknowledged alerts"). It is a word list, so a negation phrased without these words can still slip through.
+
+### 2. Several subjects
+- The question is split at "and", "or", commas, "?", "plus", "also", "then", "as well as", "along with", "versus". A piece that only qualifies ("warehouse", "high") stays with its neighbour.
+- Can be combined: summary, suspicious activity, alerts, events, gaps, unconfirmed activity, vehicles, sightings. One labelled statement and a table per subject; identical calls made once; records de-duplicated by (run, id).
+- Refused with the part named: an unknown part ("alerts and the weather"), zone-empty / explanation / evidence / frames / search together with another subject, two subjects in one phrase ("vehicle alerts", "suspicious vehicles"), two different periods, two record ids, more than 20 look-ups. Nothing is half-answered.
+- Places: every named zone is searched. A place applies only to the part it was said with ("alerts at the gate and gaps": gaps cover all zones, stated in the answer), except after a bare verb ("who entered or left the warehouse").
+- Two values for one filter ("high and medium", "cars and trucks") drop that filter, so the result is wider; rows show the values.
+
+### 3. Repeated ids across scenarios
+- Tools and alert evidence were already addressed by (run id, record id).
+- An id that matches in several scenarios is shown once per scenario with a note saying they are different records; the evidence table now has a Scenario column.
+- "in scenario B" (or "scenarios A and C") narrows the search to those runs. A scenario outside the selected scope is refused; naming one never widens the scope. Gemini is not narrowed this way.
+
+### Files
+Modified: `src/aeris/llm/intents.py`, `src/aeris/llm/mock.py`, `src/aeris/app/analyst.py`, `dashboard/screens/answers.py`, `tests/unit/test_analyst_questions.py`, this file, `CLAUDE.md`, `docs/PROJECT_NOTES.md` (local only). Created: `tests/unit/test_analyst_safety.py`. No change to ingestion, perception, reasoning, alert rules, tools, data, ground truth, schema, dependencies or theme.
+Also fixed: an All-scenario "suspicious activity" answer drew a "Confirmed 0" column although events were never looked up.
+
+### Tests
+`pytest -q`: **1130 passed, 2 skipped** (opt-in live Gemini tests). `ruff check .` passed; `ruff format --check .`: 170 files already formatted.
+
+### Browser checks (demo mode, port 8611, Mock, All scenarios)
+- 1440x900: "Show alerts not in the warehouse." gave "Question not understood"; "Summarise vehicles and security alerts." gave both statements and both tables; no exception or page overflow.
+- 375x812: "Show evidence for EV-003" showed three labelled matches and, after the evidence-column fix, a Scenario column in both tables; no page overflow. Wide tables scroll sideways.
+- Not checked in the browser: the drawer, refusals for unsupported combinations, naming a scenario, failure states.
+
+### Git
+Branch `main`; nothing staged, committed or pushed. Phase 8 onward is still uncommitted. `.env` not read; no live request.
+
+---
+
+## Phase 11I — AI Security Analyst: question understanding and answers (awaiting review)
+
+### Why
+"summarize everything" matched no rule, fell through to a keyword search for those two words, found nothing and was reported as "No matching records". Any unrecognised question could do the same.
+
+### Supported intents (offline Mock)
+| Intent | Example wording | Tools |
+|---|---|---|
+| summary (optionally one zone / period) | summarise everything; what happened today / near the gate / between 23:45 and 00:10 | alerts, events, candidates, gaps, then observations |
+| suspicious | was there suspicious activity; any intruders; anything wrong | alerts, candidates, gaps |
+| alerts | what alerts were raised; high-priority alerts; anyone loitering | alerts |
+| alert_explain | explain ALR-002; why was the warehouse alert raised | alerts, then alert evidence |
+| events / event_evidence | show events; who entered the warehouse; evidence for EV-003 | events |
+| zone_status | is the warehouse empty (at 09:10) | observations + gaps, or location status |
+| vehicles | which vehicles were detected; vehicle history | vehicle history |
+| gaps | monitoring gaps; blind spots; was the camera offline | gaps |
+| candidates / observations / frames / search | unconfirmed events; who was seen; frames mentioning a van; search for a forklift | the matching tool |
+
+### Question understanding decisions
+- Rules live in `aeris.llm.intents` (provider-independent, no records). The Mock uses them; Gemini plans its own calls as before.
+- A bare unknown word ("forklift") is no longer searched; ask "search for a forklift". This changes earlier behaviour on purpose.
+- Refused as not understood: change requests ("delete all alerts": the analyst is read-only), times it cannot read ("last night", "past 2 hours"), and a single clock time anywhere except "was <zone> empty at".
+- Two places in one question: no zone filter (the answer is wider, never silently narrower).
+- A clock-only range is placed on the reference day, crossing midnight if needed; with All scenarios that is the last scenario's date, and an empty result states the dates searched.
+
+### How answers are built
+- Summary: counts and alert headlines from the records; with All, a per-scenario findings table and a Scenario column. Sections with no records are not drawn. Order: summary, counts, by scenario, alerts, important activity, unconfirmed, vehicles, zone activity, monitoring gaps, evidence, recommended review (only from alert records), limitations, method.
+- Four separate cases: no matching records; question not understood; could not retrieve; partial result (names what is missing).
+- Candidates stay in their own table; only an established entry is worded "entered"; a gap is "Unknown, not empty"; "empty" describes one sample only.
+- Record ids appear only in the evidence and method sections.
+- Gemini: its text is shown as written; the tables come from whatever its tool calls returned. Mock only: look-up limits raised to 200 records (the default 25 would have cut later scenarios out of an All summary), and a named alert/event is the only one drawn.
+
+### Files
+Created: `src/aeris/llm/intents.py`, `tests/unit/test_analyst_questions.py`. Modified: `src/aeris/llm/mock.py`, `src/aeris/agent/evidence.py` (a failed look-up adds an "incomplete" limitation), `src/aeris/app/analyst.py`, `src/aeris/app/answer_view.py`, `dashboard/screens/analyst.py` (examples; hidden once a question is asked), `dashboard/screens/answers.py`, `tests/unit/test_llm_mock.py`, `test_agent_evidence.py`, `test_app_analyst.py`, `test_client_experience.py`, `README.md`, `CLAUDE.md` (section 27), this file, `docs/PROJECT_NOTES.md` (local only). No change to ingestion, perception, reasoning, alert rules, tools, data, ground truth, schema, dependencies or theme.
+
+### Tests
+`pytest -q`: **1071 passed, 2 skipped** (skips are the opt-in live Gemini tests). `ruff check .` passed; `ruff format --check .`: 169 files already formatted. Gemini paths were tested with the fake SDK only.
+
+### Browser checks (demo mode, port 8611, Mock)
+- 1440x900: analyst page with the six examples; "Summarise all security activity" on All scenarios; no exception or page-level overflow; original dark theme.
+- 375x812: analyst drawer; an unsupported question showed "Question not understood"; "summarize everything" showed the summary. No page or drawer overflow; wide tables scroll sideways inside their own box.
+- After these checks two small text changes were made (the punctuation of the example list in the "not understood" reply, and refusing a single clock time). They are covered by tests, not re-checked in the browser.
+- Not checked in the browser: other intents, tool-failure and partial states, scenarios A/B/C separately, Gemini.
+
+### Known limitations
+- Rule-based: unusual wording is refused, and a question mixing two subjects is answered for one ("vehicles and alerts" answers alerts).
+- Negations ("alerts not in the warehouse") are not understood and may be answered as if positive.
+- Event ids repeat per scenario, so "evidence for EV-003" on All shows one per scenario.
+- Findings tables show 8 rows (zone activity is never cut); the evidence table shows 20 samples.
+- On a phone, tables need sideways scrolling.
+
+### Git
+Branch `main`; nothing staged, committed or pushed. The Phase 8 onward work is still uncommitted. `.env` not read; no live request.
+
+---
+
+## BUG FIX — Streamlit Connection Stability (awaiting review)
+
+### 1. Root cause
+The popup means the browser cannot reach a Streamlit server. In the case that could be examined, **no server was running**: the Browser pane still had tabs on port 8502, a preview server that Claude started for verification, stopped with `preview_stop`, and did not close the tabs for. That was a process/verification mistake, not an application defect. **Not confirmed:** that every occurrence the user saw was this one. The screenshot mentioned in the report did not reach the session, so its URL and time are unknown.
+
+### 2. Evidence
+- No Python process and no listener on ports 8500-8510 when the report arrived.
+- The open tab showed the popup on `localhost:8502`; its console had repeated `ERR_CONNECTION_REFUSED`; the preview log says that server was stopped 14 minutes earlier.
+- Reproduced deliberately: stopping a running server produced the same popup within 20 seconds.
+- User's terminal tab 3: (a) plain `streamlit run` used a global Streamlit **1.52.1** and crashed every run with `TypeError: ... unexpected keyword argument 'position'`; (b) the venv run (1.68.0) started normally. Both sessions end in `Stopping...`, so after that no server was left.
+- Preview logs contain `ConnectionResetError [WinError 10054]` from asyncio when a page is reloaded or navigated away. The server stayed healthy through it; it is Windows noise, not a crash.
+- Code review found no rerun loop, no cached or cross-thread SQLite connection, and no file-watcher or auto-reload setting that restarts the process.
+
+### 3. Files
+Created: `run_dashboard.ps1`, `tests/unit/test_run_script.py`. Modified: `README.md` (run instructions), this file, `docs/PROJECT_NOTES.md` (local only). No application code, theme, data, schema or dependency change.
+
+### 4. Fix
+`run_dashboard.ps1` starts the app with the project's own interpreter, refuses to start on a port already in use, and says that the server stops when its window closes. Nothing hides the popup or reloads the page. Preview tabs are now closed when a verification server is stopped.
+The script does **not** keep a server alive after its window closes, and does not stop anyone from typing plain `streamlit run`.
+
+### 5. Tests
+`pytest -q`: **1029 passed, 2 skipped** (opt-in live tests). `ruff check .` passed; `ruff format --check .`: 167 files. The script was also run for real: it refused busy port 8501, and on port 8611 it served `/_stcore/health` = ok before being stopped.
+
+### 6. Browser and stability checks
+One server, local mode, with `AERIS_ENV_FILE` pointed at a non-existent file so `.env` was never read:
+- 1440x900: 3 scripted rounds (93 steps): all six pages under scenarios A, B, C and All, a Mock question, an alert's details, the analyst drawer opened and closed. Then playback slider moved both ways and one keyword search.
+- 375x812: 1 round (31 steps).
+- Idle about 6 minutes, then navigated: still connected.
+- Health polled every 5 s for 10 minutes: 117 of 117 ok, same server process throughout.
+- A page watcher recorded no connection error or traceback.
+Not tested: hours-long idle, sleep/hibernate, network changes, other browsers, Gemini requests, a deployed host.
+
+### 7. Remaining risks
+- Closing the terminal, Ctrl+C, sleep or shutdown ends the server and the popup will appear. That is expected.
+- A browser reconnecting after a laptop sleep or network change may show the popup briefly; not tested.
+- The machine's global Streamlit is still old. Using the script or the venv command avoids it.
+- Streamlit also listens on the local network address by default, and local mode has no authentication. Unchanged here.
+
+### 8. Git status
+Branch `main`; nothing staged, committed or pushed. Earlier phases' changes remain uncommitted; this fix adds two untracked files and edits `README.md` and this file.
+
+
+## PHASE 11H.1 — Original Theme Restoration (awaiting review)
+
+The light theme of 11H was not the intended direction. The original dark identity is restored; this is a styling correction only. Nothing staged, committed, pushed or deployed; no live Gemini request; `.env` not read; no backend, data, schema or dependency change.
+
+### Theme changes
+- `.streamlit/config.toml`: restored to the pre-11H content (base dark, primary `#a78bfa`, background `#0d0c12`, secondary `#171324`, text `#e9e6f5`, border `#3b3159`).
+- `dashboard/theme.py`: rebuilt from the pre-11H stylesheet (dot-grid background, pixel shadows, square borders, original severity colours). The 11H elements (callout, 2x2 zone layout, sample marks and legend, answer sections, tables) are restyled on the same tokens.
+- Logo colours restored (`#a78bfa`, `#ffd166`, wordmark `#e9e6f5`). Status tones restored (new yellow, acknowledged blue). Decorative blue/teal chips are lilac; blue still means "activity detected" and low severity.
+- The originals were never committed to Git; they were recovered verbatim from this session's own earlier file output.
+
+### Typography
+Page headings Inter 600; section headings Inter 600 (were pixel font), keeping the small pixel-square marker; body, buttons and chips Inter; tables and timestamps JetBrains Mono; pixel font only in the logo, banner label, large numbers and severity counts. No new font family.
+
+### Files modified
+`.streamlit/config.toml`, `dashboard/theme.py`, `components.py`, `labels.py`, `screens/` (alerts, analyst, answers, search: chip tones only), `CLAUDE.md`, `docs/ARCHITECTURE.md`, this file, `docs/PROJECT_NOTES.md` (local only). `.claude/launch.json` changed temporarily for the browser run and restored.
+
+### Preserved from 11H
+Navigation and wording, Overview content, zone layout, alert investigation, Activity History, structured analyst answers, responsive layout.
+
+### Tests and Ruff
+`pytest -q`: **1027 passed, 2 skipped** (opt-in live tests). `ruff check .` passed; `ruff format --check .`: 166 files already formatted. No test changed.
+
+### Browser checks (demo mode)
+- 1440x900: Overview, Zone Monitoring, Security Alerts (list), Activity History, Demo & Settings, AI Security Analyst with one Mock question. All dark. On Overview: no light backgrounds found, no horizontal overflow, fonts as above.
+- 375x812: all six pages, one alert's details, analyst with evidence expanded. Measured no page-level horizontal overflow; wide tables scroll inside their box.
+- Not checked: the pop-out analyst drawer, expanded filters and date pickers, hover and keyboard focus states, a measured contrast audit, 768 and 1600 wide after restoration.
+
+### Remaining issues
+As listed under 11H (except the theme). Screenshots still to be captured.
+
+### Git status
+Branch `main`; nothing staged. Earlier phases' changes remain uncommitted (modified and untracked files). Database logical hash unchanged (`699c7a686428f155`).
+
+
+## PHASE 11H — Client Experience and Visual Refinement (light theme superseded by 11H.1)
+
+### 1. What changed
+Light client-facing design, client navigation and wording, a conceptual zone layout, clearer alert investigation and activity history, and structured AI Analyst answers. No change to ingestion, reasoning, association, alert rules, ground truth, scenario data or the schema. Nothing staged, committed, pushed or deployed. No live Gemini/API request. `.env` not opened or printed.
+
+### 2. Files
+Created: `dashboard/labels.py`, `dashboard/screens/zones.py`, `dashboard/screens/answers.py`, `src/aeris/app/answer_view.py`, `tests/unit/test_client_experience.py`.
+Modified: `.streamlit/config.toml`, `dashboard/app.py`, `theme.py`, `components.py`, `screens/` (overview, monitoring, alerts, search, analyst, data_status), `src/aeris/app/analyst.py`, `overview.py` (`observed_types`, read-only), five dashboard/demo test files, `README.md`, `docs/ARCHITECTURE.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`, `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` (local only).
+Deleted: none. `.claude/launch.json` was changed temporarily for the demo-mode browser run and restored.
+
+### 3. Design decisions
+Light neutral background, navy text, blue/teal accents, fixed severity colours; pixel style kept only in the logo (this replaces the earlier approved dark identity, at the brief's request). Technical terms and record IDs sit behind toggles or expanders.
+
+### 4. Navigation
+Overview, Zone Monitoring, Security Alerts, Activity History, AI Security Analyst (new full page; the floating button remains elsewhere), then Demo & Settings. "Reference time" is now "Playback time".
+
+### 5. Zone visualization
+`screens/zones.py`: four tiles, labelled "conceptual layout, not a map or floor plan". Data: `build_zone_cards` and the last 16 `build_zone_timeline` entries up to the playback time, plus open alert counts. Legend: activity, confirmed empty, uncertain, unclear, gap, unknown.
+
+### 6. Structured AI Analyst
+`aeris.app.analyst.ask_with_records` injects a `ToolRegistry` subclass that keeps successful tool outputs; `answer_view.build_records` structures them; `screens/answers.py` draws short answer, findings, evidence, recommended review, limitations and "How AERIS investigated". `ask()` keeps its signature. With Mock the short answer is composed from the records; with Gemini the model's text is shown (not tried live). Recommendations appear only when an alert record has one.
+
+### 7. Tests
+`pytest -q`: **1027 passed, 2 skipped** (opt-in live tests). Ten existing assertions failed only because wording changed and were updated to the new wording; monitoring technical details are now asserted behind their toggle. New: `test_client_experience.py` (9 tests).
+
+### 8. Ruff
+`ruff check .`: passed. `ruff format --check .`: 166 files already formatted.
+
+### 9. Browser checks
+Demo mode: 1440x900 (Overview, opening the top alert and its evidence, Analyst), 1600x900 (Zone Monitoring, Activity History top), 768x1024 (Overview), 375x812 (Overview, Analyst with a question and the evidence expanded; tables scroll internally). No page-level horizontal overflow where measured (1600, 768, 375).
+Local mode, 1440x900: an alert showed Acknowledge and Resolve (**not clicked**).
+Database logical hash unchanged (`699c7a686428f155`).
+
+### 10. Known limitations
+- Not checked in the browser: Demo & Settings, the drawer version of the analyst, Activity History results and evidence, Security Alerts below 1440 wide, keyboard focus order and a measured contrast audit.
+- Suggested questions stay visible under the first answer until the next interaction.
+- Gemini answers in the new layout are untested live.
+- Screenshots are still not captured. Docker remains unbuilt and nothing is deployed.
+
+### 11. Git status
+Branch `main`; nothing staged. Changes from earlier phases are still uncommitted (modified and untracked files).
+
+### 12. Next steps
+User review (see the pages in the browser), then commit, capture screenshots, and decide on deployment.
+
+
+## PHASE 11G — Final Hardening and Submission Preparation (awaiting review)
+
+### Summary
+Added a read-only public demo mode, hardened startup and error handling, rewrote the Docker setup, added a Render blueprint, fixed two UI faults found in the browser, and wrote the public documentation. No change to reasoning, alert rules, ground truth, scenario data or the storage schema. Nothing staged, committed, pushed or deployed. No live Gemini/API request. `.env` not read.
+
+### Issues found before changes
+1. No public demo mode. 2. `.dockerignore` would have copied `data/processed/aeris.db` into the image. 3. Dockerfile did not copy `.streamlit/`, ran as root, had no health check and installed the unused `anthropic`. 4. Alert recommendations were stored but never shown. 5. No catch-all for unexpected dashboard errors. 6. README badly outdated. Also: a first-visit seeding race on a fresh deployment.
+
+### Files
+Created: `src/aeris/app/prepare.py` (seed before serving), `tests/unit/test_demo_mode.py` (20 tests), `render.yaml`, `docs/ARCHITECTURE.md`, `docs/DEMO_SCRIPT.md`, `docs/SUBMISSION_CHECKLIST.md`.
+Modified: `src/aeris/app/settings.py` (`demo_mode`), `session.py` (read-only sessions, `is_read_only`), `alerts.py` (refusal), `analyst.py` (Mock only in demo); `dashboard/app.py` (demo label, seeding session, catch-all), `screens/analyst.py` (demo, history capped at 20), `screens/alerts.py` (read-only notice and wording, recommended action shown), `theme.py` (slider label overlap); `Dockerfile`, `.dockerignore`, `requirements.txt` (pinned to tested versions, `anthropic` removed), `pyproject.toml` (comment), `.env.example` (comments), `README.md` (rewritten), `CLAUDE.md` (section 25, status, test count), this file, `docs/PROJECT_NOTES.md` (local only).
+Deleted: none. (`.claude/launch.json` was changed temporarily for the demo-mode browser run and restored.)
+
+### Demo mode and enforcement
+`AERIS_DEMO_MODE`, read from the server environment only; unrecognised values count as on. Enforced in layers: SQLite `PRAGMA query_only` on every UI session; `change_alert_status` returns `read_only`; no action buttons; `provider_options`/`make_client` allow Mock only and read nothing; `.env` is not loaded. Startup seeding is the only writable session. Tests cover direct writes, forged session state and a forged pending action.
+
+### Docker and deployment
+Docker is **not installed** here: the image was **not built or run**. `render.yaml` was not validated by Render; nothing deployed. Partial substitute: the files the Dockerfile copies were placed in an empty directory and `aeris.app.prepare` was run there twice in demo mode (created, then unchanged, exit 0). Unverified: image build, `pip install` on Linux/Python 3.13-slim, container start, health check, `PORT` handling, Render blueprint. Hosted filesystems are to be treated as temporary; no persistent alert history is claimed.
+
+### Tests and Ruff (Python 3.13.9, Windows)
+`pytest -q`: **1018 passed, 2 skipped** (opt-in live Gemini tests, not run). `ruff check .`: all checks passed. `ruff format --check .`: 158 files already formatted. No existing test weakened.
+
+### Browser checks
+Demo mode, existing database:
+- 1440x900: Overview; scenarios A/All, B, C; Monitoring cards and Parking Lot timeline; Alerts B and ALR-001 with evidence, recommended action and no action buttons; Search (frames, observations, candidates, vehicle history); Data; Analyst with Mock; reference time moved back to 00:09, chat cleared and no alerts returned; simulation banner present on the pages viewed.
+- 375x812: Overview, Alerts and ALR-001, Monitoring, Search, Data, Analyst; measured no horizontal overflow.
+- Not done: ALR-002 was not opened in the browser; the analyst tool-trace expander was found but not opened; the slider fix was not rechecked at 375x812.
+Local mode, 1440x900: ALR-001 shows Acknowledge and Resolve (**not clicked**); analyst offers Mock and Gemini (Gemini **not selected**). Lifecycle writes are covered by automated tests only.
+Database logical hash `699c7a686428f155` before and after: unchanged.
+
+### Documentation and demo
+README, architecture, a timed 7:30 demo script with backup plan and screenshot list, and a submission checklist with blank link placeholders. Metrics quoted are agreement with the three self-written scenarios only.
+
+### Limitations and risks
+Text-only simulated input; rule-based perception; Mock understands limited wording and can answer a narrower question than asked (e.g. "Is the warehouse empty?" lists past empty observations and gaps, not current state); no one-sentence video summary; no follow-up memory; no authentication or rate limiting; screenshots missing; deployment unverified.
+
+### Next steps for the user
+1. Review this section and the diff; decide whether `.claude/` is committed.
+2. Commit and push.
+3. On a machine with Docker: `docker build -t aeris .` then `docker run --rm -p 8501:8501 aeris`; confirm the read-only banner.
+4. Deploy from `render.yaml`; check it in a private window.
+5. Capture screenshots, record the video, write the report, fill in the three links.
+
+### Git status
+Branch `main`, nothing staged. All work since the last commit (Phases 9 to 11G) is uncommitted: modified `.dockerignore`, `.env.example`, `CLAUDE.md`, `Dockerfile`, `README.md`, `dashboard/app.py`, `docs/CLAUDE_HANDOFF.md`, `pyproject.toml`, `requirements.txt`, `src/aeris/agent/__init__.py`, `src/aeris/llm/__init__.py`, `src/aeris/storage/repositories.py`; untracked `.claude/`, `.streamlit/`, `render.yaml`, the new docs, `dashboard/` modules, `src/aeris/app/`, agent and LLM modules, and their tests.
+
+## PHASE 11F.1 — Final Verification (awaiting review)
+
+### 1. Full test suite
+`.venv\Scripts\python -m pytest -q` -> **998 passed, 0 failed, 2 skipped** (43 s). Both skips are the opt-in live Gemini tests (`tests/live_gemini_test.py`, need `AERIS_RUN_LIVE_LLM=1` and a key); not run.
+
+### 2. Ruff
+`ruff check .` -> "All checks passed!". `ruff format --check .` -> "156 files already formatted".
+
+### 3. Fixes
+No code, test, style or data change; no defect found in this pass. The only edit is documentation: the 11F section said the chip-wrapping change came after the last full test run. That was wrong (the suite was run again after it), and the line is corrected. The change (`[role="dialog"] .ae-chip { white-space: normal; }` in `dashboard/theme.py`) was checked at both widths.
+
+### 4. Browser checks (normal project command `aeris-dashboard`, existing `data/processed/aeris.db`)
+Desktop 1440x900: drawer opens; Mock selected by default; Scenario B question "What alerts were raised?" answered with ALR-001 and ALR-002; limitations; 21 evidence records, all `scenario_b_security`; tool trace (`get_alerts`, ok, 2 of 2); New chat empties the conversation; switching to scenario C cleared it with the notice; Escape closes.
+Mobile 375x812: drawer, provider buttons and input usable; no-result question "zebra giraffe"; limitations state no matching records; tool trace (`search_text`); no page-level horizontal overflow and no drawer control past the edge; the tool table scrolls inside its own box; context label wraps.
+Database: logical content hash identical before and after the browser session.
+
+### 5. Gemini configuration (no API request made)
+- With the existing local configuration the app offers Gemini, model `gemini-3.5-flash-lite`; Mock stays the selected default. `.env` was not opened, printed or edited by the developer; the running app loads it itself.
+- Gemini was selected once to read its notice, then switched back to Mock without submitting anything.
+- Missing configuration: the reason is shown (tests; seen in the browser in 11F with no key).
+- Errors, no silent fallback, explicit **Switch to Mock**: code review and AppTest with the fake SDK only.
+- Key exposure: the options object and page hold no key; tests assert a fake key never reaches answers, page, session history or logs. The real key was not searched for.
+
+### 6. Not verified
+Any real Gemini request through the dashboard; Gemini error display and Switch to Mock in a real browser; answer wording or accuracy with a real model; moving the reference-time slider in the browser; candidate / presence / ambiguity answers in the browser; tablet width; keyboard-only use; closing the drawer during a request.
+
+### 7. User-run Gemini smoke test (optional; uses your own configuration and quota)
+Never paste a key or `.env` contents anywhere.
+1. Start the dashboard, choose scenario **B**, open **AERIS Analyst**, select **Gemini**, check the shown model.
+2. Ask "What alerts were raised?". Expect status Answered, a `get_alerts` tool call, evidence with ALR-001 and ALR-002 from `scenario_b_security`, and limitations. Compare the wording with the Alerts page.
+3. Ask "Show the evidence for ALR-002". The answer should say a restricted-zone entry, with frame ids that also appear in the evidence list.
+4. Choose scenario **A** and ask about alerts again: the old chat is cleared and no alert should be reported.
+5. Back in B, move the reference time before 00:16 and ask again: ALR-002 must not appear.
+6. If "Model error" appears, check that **Switch to Mock** is offered and nothing switched by itself.
+Please report the status, tool calls and any wrong statement, not the configuration.
+
+### 8. Git status
+Branch `main`, nothing staged, no commit, push or branch change; `.git/info/exclude` and `.env` untouched; `.claude/launch.json` unchanged in this pass; `docs/PROJECT_NOTES.md` local-only and not updated (no new technical lesson).
+Modified: `.env.example`, `CLAUDE.md`, `README.md`, `dashboard/app.py`, `docs/CLAUDE_HANDOFF.md`, `pyproject.toml`, `requirements.txt`, `src/aeris/agent/__init__.py`, `src/aeris/llm/__init__.py`, `src/aeris/storage/repositories.py`.
+Untracked: `.claude/`, `.streamlit/`, `dashboard/{components.py,theme.py,screens/}`, `src/aeris/app/`, the agent and LLM modules, and the new tests. These include all work since the last commit, not only 11F.
+
+---
+
+## PHASE 11F - AI Security Analyst (awaiting review; older sections below unchanged)
+
+### 1. Task completed
+A floating **AERIS Analyst** button on every page opens a right-hand drawer: ask a question, see the answer, evidence, limitations and tool calls; choose Mock or Gemini; start a new chat. Phase 11G not started.
+
+### 2. Files
+| File | Change | Purpose |
+| --- | --- | --- |
+| `src/aeris/app/scoped_history.py` | new | the only history the analyst's tools see: scope + reference time |
+| `src/aeris/app/analyst.py` | new | provider options, client creation, context, `ask` |
+| `dashboard/screens/analyst.py` | new | button, drawer, conversation |
+| `dashboard/app.py` | modified | launches the analyst; `AERIS_ENV_FILE` overrides the `.env` path |
+| `dashboard/theme.py` | modified | message styles; wrapping chips in the drawer |
+| `src/aeris/agent/agent.py` | modified | optional `context` added to the system prompt |
+| `src/aeris/agent/tools.py` | modified | a gap not ended by `now` is `still_open`, end hidden |
+| `tests/unit/test_app_analyst.py`, `test_dashboard_analyst.py` | new | 35 test cases |
+| `README.md`, `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` | modified | documentation |
+
+Nothing deleted. No change to reasoning, alert rules, storage schema or queries, LLM adapters, ground truth or dependencies.
+
+### 3. Architecture
+Drawer (UI) -> `aeris.app.analyst.ask` -> existing `Agent` -> existing `ToolRegistry` (10 read-only tools) -> `ScopedHistory` -> `HistoryQueries`. The model is reached through the existing `LLMClient` / factory. Side panel: Streamlit 1.68 has a native right drawer (`st.dialog(position="right")`) and a pinned bottom area (`st.bottom`), so no positioning CSS was needed.
+
+### 4. How scope and reference time are enforced
+- Tools receive `ScopedHistory`. It wraps (does not subclass) `HistoryQueries`, so a method it does not define cannot be called.
+- Out-of-scope run ids behave as nonexistent. The agent clock is the reference time, so "today" means that day.
+- A record is visible only when all its evidence is at or before the reference time (events, candidates, alerts, alert evidence, text hits).
+- Rebuilt from visible records: entity summaries, vehicle attribute filters, alert repeat counts and endings, empty spans, "arrived out of order".
+- Gaps appear once started; an unfinished one has no end and location status says monitoring gap, never empty.
+- Operator notes are replaced with "(not shared)" before reaching the model. Alert status is the current one (stated in the limitations).
+- Stricter than the dashboard pages: an alert whose cited event ends after the reference time is withheld from the analyst even though the Alerts page lists it.
+
+### 5. Provider selection and errors
+- Mock is always the default, whatever `AERIS_LLM_PROVIDER` says.
+- Gemini is offered only if the existing factory validates the configuration and `google-genai` is installed; otherwise the reason is shown. The configured model is used.
+- `.env` is read by the app only while the drawer is open. The key is passed to the client and not stored in session state or shown.
+- A Gemini failure shows the adapter's fixed message and a **Switch to Mock** button. Nothing switches or resends automatically. Diagnostics are not shown.
+
+### 6. Conversation
+Each question is independent (the Agent is single-turn; the drawer says so). Past questions and answers are kept in the browser session only, not in SQLite. They are cleared when the scenario or reference time changes, or with **New chat**. Questions are limited to 500 characters.
+
+### 7. Tests (written and run)
+- `python -m pytest -q` -> **998 passed, 2 skipped** (opt-in live Gemini tests, not run). `python -m ruff check .` and `python -m ruff format .` clean.
+- Includes a leak check: every tool, scopes A/B/C/All, every playback time (no out-of-scope run, no later timestamp or frame).
+- Gemini is exercised only with the fake SDK. **No real API request was made.**
+- (Corrected in 11F.1: the chip-wrapping style change was made before the last full test run, not after it.)
+
+### 8. Browser checks
+Server started with no `.env` and no key, so Gemini could not be called. 1440x900: button, drawer, mock question, evidence table, New chat, Escape, scenario change clearing the conversation. 375x812: button, drawer, no-result question, limitations, tool trace, New chat; no overflow after fixing the context chip.
+Not checked in the browser: the Gemini-configured selector, Gemini errors and Switch to Mock (AppTest only), reference-slider change, candidate / presence / ambiguity answers, tablet width, keyboard-only use, closing the drawer while a request is running.
+
+### 9. Known issues and unverified behaviour
+- Gemini has not been tried through the dashboard. Its answers may be worded wrongly even when evidence and limitations are correct.
+- The grounding check only catches record ids that no tool returned; it does not verify claims.
+- The mock understands few question shapes and prints tool arguments in its answer.
+- A request blocks the app session until it returns (Gemini: up to about 120 s).
+- A gap is recorded only once a later frame arrives, so reporting a started gap as open carries that much hindsight (same as the dashboard pages).
+- In scope All, "today" is the latest scenario's day.
+- Carried over: no authentication, fonts from Google Fonts, `data-testid` styling, Dockerfile does not copy `.streamlit/`, README testing paragraph stale.
+
+### 10. Next steps
+11G hardening, only after review. A user-run Gemini check of the drawer would cover the largest gap.
+
+### 11. Git status
+Nothing staged, committed, pushed or branch-switched; `.git/info/exclude` untouched; `.env` not modified and not read during development; branch `main`. `.claude/launch.json` was changed temporarily for the browser check and restored. Phases 9 to 11F remain uncommitted. New in 11F (untracked): `src/aeris/app/{analyst,scoped_history}.py`, `dashboard/screens/analyst.py`, two test files. `docs/PROJECT_NOTES.md` stays local-only.
+
+---
+
+## PHASE 11E - Historical Search (reviewed; older sections below unchanged)
+
+### 1. Task completed
+New **Historical Search** page with five separate views: Frames, Observations, Confirmed events, Candidate events, Vehicle history. Read-only. Phase 11F not started.
+
+### 2. Files
+| File | Change | Purpose |
+| --- | --- | --- |
+| `src/aeris/app/search.py` | new | filters, local-time ranges, five views, coverage (frames, gaps), supporting evidence |
+| `dashboard/screens/search.py` | new | the page |
+| `dashboard/app.py` | modified | navigation entry |
+| `dashboard/components.py`, `theme.py` | modified | `table(..., wide=True)` keeps long cells readable |
+| `tests/unit/test_app_search.py`, `test_dashboard_search.py` | new | 66 test cases |
+| `README.md`, `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` | modified | documentation |
+
+Nothing deleted. No change to queries, repositories, schema, ingestion, perception, reasoning, alerts, LLM code, scenarios, ground truth or dependencies.
+
+### 3. Technical decisions and assumptions
+- Uses `search_frames`, `search_observations`, `get_events`, `get_candidate_events`, `get_vehicle_history`, `get_monitoring_gaps`. `search_text` is **not** used: it has no zone or time filter and also returns alerts.
+- Filters per view match what the query supports: zone and time everywhere; object type on observations and vehicle history; event type on confirmed events; text everywhere except vehicle history (its query has none). Vehicle attribute filters (colour, plate) are not offered: they can match through the stored entity summary, which may rest on later frames.
+- Reference time: end of range = min(chosen end, reference). Events and candidates additionally require every supporting observation to be at or before it.
+- Event/candidate time ranges match by **overlap**; frames and observations by their timestamp.
+- Dates are property-local (`local_day_bounds`); a date without a time covers the whole day; an end time includes its whole minute.
+- Newest first; at most 50 rows with the total stated. All matches are read and then capped, so the total is exact.
+- Observation text search covers type, attributes, action and zone, **not** frame descriptions (the page says so).
+- Text is limited to 200 characters and tokenised/quoted by the existing `fts_match_expression`. Punctuation-only input is explained, not reported as "no results".
+- A range that starts after the reference time gives a message, not an empty result.
+
+### 4. Tests
+- Written and run: `python -m pytest -q` -> **963 passed, 2 skipped** (the opt-in live Gemini tests were not run). `python -m ruff check .` and `python -m ruff format .` clean.
+- Covered: five views; A/B/C/All; zone, object and event type filters; text and hostile input (database dump unchanged); local day and midnight-crossing ranges; reference-time filtering including late evidence; confirmed vs candidate; vehicle hypotheses; empty vs never-observed; truncation; escaping; read-only; AppTest view switching, filters, result selection and messages.
+- Not covered by AppTest: moving between pages through the navigation (AppTest cannot switch to function pages); only that the app starts with the entry registered.
+- The last change (vehicle grouping wording) was followed by tests and Ruff only.
+
+### 5. Browser checks
+Local app, existing database (read-only page). 1440x900: page, truncation notice, candidate table and evidence. Pane width (about 800 px screenshot): text search, date filter, vehicle history, confirmed events, observations (text content). 375x812: candidate view with evidence, no page overflow, no control outside the viewport (the table scrolls inside its box). Found and fixed: long cells squeezed into very tall rows; four date/time fields clipped the date. The two-row date layout was seen only partly (first row).
+Not checked: tablet width, keyboard-only use, changing the reference slider on this page, monitoring-gap expander contents.
+
+### 6. Known limitations
+- Keyword search only (no stemming, synonyms or semantic search); all words must match.
+- No pagination: older results beyond 50 are reachable only by narrowing filters.
+- Reads all matches per run, plus all observations for events/candidates; fine for these scenarios, not for long recordings.
+- Filters reset when leaving the page; the search text resets after visiting Vehicle history.
+- Alerts are not searchable here (they have their own page).
+- Wide tables need horizontal scrolling.
+- Carried over: fonts from Google Fonts, `data-testid` styling, Dockerfile does not copy `.streamlit/`, README testing paragraph stale, no authentication.
+
+### 7. Next steps
+11F (AI Analyst), only after review.
+
+### 8. Git status
+Nothing staged, committed, pushed or branch-switched; history and `.git/info/exclude` untouched; `.env` not read or modified; no API calls; branch `main`. Phases 9 to 11E remain uncommitted. New in 11E (untracked): `src/aeris/app/search.py`, `dashboard/screens/search.py`, two test files. `docs/PROJECT_NOTES.md` stays local-only.
+
+---
+
+## PHASE 11D - Monitoring dashboard and zone timelines (reviewed; older sections below unchanged)
+
+### 1. Done
+New **Monitoring** page: four zone cards and a selectable per-zone timeline. Follows the sidebar scenario and reference time. Phase 11E not started.
+
+### 2. Files
+| File | Purpose |
+| --- | --- |
+| `src/aeris/app/monitoring.py` (new) | `build_zone_cards`, `build_zone_timeline` and view models |
+| `src/aeris/app/zone_state.py` (new) | state of a zone at the reference time, shared with the Overview |
+| `src/aeris/app/overview.py` | uses `zone_state` (same behaviour, one copy) |
+| `src/aeris/storage/repositories.py` | one read-only method: `telemetry_links(run_id)` |
+| `dashboard/screens/monitoring.py` (new) | the page |
+| `dashboard/app.py` | navigation entry |
+| `dashboard/components.py`, `theme.py` | `timeline_entry`; timeline styles; zone card text now wraps |
+| `tests/unit/test_app_monitoring.py`, `test_dashboard_monitoring.py` (new) | 18 new test cases |
+| `README.md`, `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` | documentation |
+
+No change to reasoning, alert rules, schema, ingestion, perception, LLM code, scenarios, ground truth or dependencies.
+
+### 3. Decisions and assumptions
+- Card state reuses `ZoneTimeline.state_at`. One playback rule on top: "empty between samples" depends on a later frame, so it is shown as **unknown**. So a card says "Confirmed empty sample" only when the reference time is exactly that frame's time.
+- After the last frame a timeline adds an explicit "unknown since" entry.
+- Gaps show once they have started; the end is hidden until the reference time reaches it. Drone-wide gaps are shown on every zone as "zone unknown".
+- Events, candidates, findings and alerts are attached to frames only once their evidence is complete by the reference time (an ongoing dwell is therefore not shown yet). Alert references sit on the trigger frame.
+- "Observations" counts observation records, including explicit empty ones; "Frames" is shown beside it. "Last detected" is the latest detection, marked "(uncertain)" when low-confidence.
+- In scope **All**, a card's state comes from the run with the latest frame, while counts and last detection span all runs; entries name their scenario.
+
+### 4. Tests actually run
+- `python -m pytest -q` -> **897 passed, 2 skipped** (opt-in live tests, not run). `python -m ruff check .` and `python -m ruff format .` clean.
+- Covered: four zones; A/B/C/All; no future records at any playback time; empty only at an explicit empty sample; a gap is never "empty" (scenario C and synthetic); drone-wide gaps; missing telemetry reasons; uncertain / inconclusive / never observed; confirmed vs candidate; alert reference timing; AppTest rendering, zone switching, early reference time.
+- **Browser** (local, existing database, page is read-only): 1440x900 cards and timelines; Warehouse gap entry at the pane's width; 375x812 timeline with no page overflow and nothing outside the viewport. Found and fixed: zone card values and chips overflowed their cards.
+- Not browser-checked: uncertain / inconclusive entry styling (inconclusive does not occur in A/B/C), moving the reference slider on this page, tablet width, keyboard navigation.
+
+### 5. Known issues and limitations
+- A zone's timeline is not paginated or filtered; fine for these small scenarios, not for long recordings.
+- The page reads the database once per zone per run on every rerun.
+- Telemetry is the drone's position at the frame, not an object's position.
+- Scenario runs are separate recordings; in scope All they are merged by time, without claiming continuity.
+- Carried over: fonts from Google Fonts, `data-testid` styling, Dockerfile does not copy `.streamlit/`, README testing paragraph stale, no authentication.
+
+### 6. Next
+11E Historical Search, after review.
+
+### 7. Git status
+Nothing staged, committed, pushed or branch-switched; `.git/info/exclude` untouched; `.env` not read or modified; no live API calls; branch `main`. Phases 9 to 11D remain uncommitted in the working tree. New in 11D (untracked): `src/aeris/app/{monitoring,zone_state}.py`, `dashboard/screens/monitoring.py`, two test files. `src/aeris/storage/repositories.py` shows as modified. `docs/PROJECT_NOTES.md` stays local-only.
+
+---
+
+## PHASE 11C - Alert management and investigation (reviewed; older sections below unchanged)
+
+### 1. Done
+New **Alerts** page: five summary cards, filters, alert list, investigation view, and confirmed Acknowledge / Resolve. Phase 11D not started.
+
+### 2. Files
+| File | Change |
+| --- | --- |
+| `src/aeris/app/alerts.py` (new) | filters, list and detail views, missing-evidence check, `change_alert_status` |
+| `dashboard/screens/alerts.py` (new) | the page |
+| `dashboard/app.py` | Alerts navigation entry; readable error when a stored record fails validation |
+| `dashboard/components.py`, `theme.py` | `facts` block; button styling |
+| `dashboard/screens/overview.py` | alert list note now points to the Alerts page |
+| `tests/unit/test_app_alerts.py`, `test_dashboard_alerts.py` (new) | 16 new test cases |
+| `README.md`, `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` | documentation |
+
+No change to backend, schema, rules, reasoning, lifecycle, storage, LLM code, scenarios, ground truth or dependencies.
+
+### 3. Decisions and assumptions
+- Lifecycle is only `aeris.alerts.lifecycle` + `update_alert`. Stale protection: history length seen at confirmation time, plus the store's append-only check for simultaneous writes.
+- Resolve requires a note; acknowledge note is optional (lifecycle default text). Limit 500 characters.
+- Cards count the scenario scope up to the reference time and ignore filters. Filters: severity, status, rule, zone, manual review, From/To in property time (To includes that minute).
+- The list and detail respect the reference time; an alert's evidence is the full stored record. Status and history are current.
+- "Associated with one entity hypothesis" is used rather than "confirmed identity": association is not proof. Ambiguous alerts say "NOT CONFIRMED" and list possible matches.
+- Operator actions record no operator name (no authentication exists).
+
+### 4. Tests actually run
+- `python -m pytest` -> **879 passed, 2 skipped** (opt-in live tests, not run). `ruff check .` and `ruff format --check .` clean.
+- Coverage: counts and filters, run-scoped ids, evidence matches references, missing finding reported, entry / presence / ambiguous labels, acknowledge and resolve, persistence after reopen and re-seed, invalid / illegal / not-found / stale / simultaneous writes, AppTest list-filter-detail-back, confirm and cancel, note required, stale confirmation, escaped note, incomplete-record error.
+- **Browser** (local, **temporary database**, deleted afterwards): at 1440x900 list, filters, detail, acknowledge and resolve with typed notes, history; at 375x812 the detail view had no page overflow and nothing outside the viewport (one wide table scrolls inside its box). Found and fixed: success message was off-screen.
+- After the last edit (label for empty observations) only tests and Ruff were re-run.
+- Not browser-checked: presence-only and ambiguous alerts (scenarios A/B/C contain none; covered with synthetic frames in AppTest), list view on mobile, tablet width, keyboard navigation, stale warning.
+
+### 5. Known issues and limitations
+- No authentication: anyone with access can change alert status, and history has no operator identity.
+- No "reopen": a mistaken resolve cannot be undone (lifecycle design).
+- The data has only two alerts (both scenario B).
+- An alert whose evidence rows are all missing cannot be loaded by the store; the app then shows an error and stops the page rather than listing the others.
+- Returning from the detail view or switching pages keeps the browser scroll position; filters reset when switching pages.
+- Carried over: fonts from Google Fonts, `data-testid` styling, Dockerfile does not copy `.streamlit/`, README testing paragraph stale.
+
+### 6. Next
+11D monitoring view, after review.
+
+### 7. Git status
+Nothing staged, committed, pushed or branch-switched; `.git/info/exclude` untouched; `.env` not read or modified; branch `main`. Uncommitted work from Phases 9 to 11C is in the working tree. New in 11C (untracked): `src/aeris/app/alerts.py`, `dashboard/screens/alerts.py`, the two new test files. `.claude/launch.json` was changed temporarily for the browser check and restored. `docs/PROJECT_NOTES.md` stays local-only.
+
+---
+
+## PHASE 11B.1 - Visual refinement and future UX preparation (reviewed; older sections below unchanged)
+
+### 1. Done
+Typography, background and spacing refined; layout and identity unchanged. The AI Analyst and simulated-live modes were **planned only, not implemented**. No chat button, placeholder answer, replay or streaming was added. Phase 11C not started.
+
+### 2. Changes
+| File | Change |
+| --- | --- |
+| `dashboard/theme.py` | Inter for page headings, zone names, KPI labels, chips, table headers, buttons, brand subtitle; pixel font only for logo, banner title, section labels, large numbers. Smaller, fainter dots (12px grid). Heading shadow removed. Lighter muted text, more spacing, larger small text. No-wrap for short values |
+| `dashboard/components.py` | short table cells do not wrap |
+| `dashboard/screens/overview.py` | zone row "Last sample" -> "Latest"; gap table now Zone / No data between / Run, with a note explaining drone-wide gaps |
+| `dashboard/screens/data_status.py` | "Already stored, left as is" -> "Stored, unchanged" |
+| `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` | documentation |
+
+No change to backend, schema, rules, reasoning, LLM code, scenarios, ground truth, tests or dependencies.
+
+### 3. Tests actually run (after the final edit)
+- `python -m pytest` -> **863 passed, 2 skipped** (opt-in live Gemini tests, not run). `ruff check .` passed; `ruff format --check .` all formatted.
+- Browser (local): Overview at 1440x900 and 375x812, Data & Scenarios at both.
+- **Overflow rechecked after the final changes:** no page overflow at 375 px (Overview and Data) or 1440 px (Overview); on the Overview at 375 and 1440 px no clipped zone rows and no table scrolling inside its box, at 375 px no card outside the viewport. Visual screenshots were taken just before the last edit (table header "SCENARIO" -> "RUN" and cell padding); after it only the measurements were made.
+- At 375 px the wide Data & Scenarios table scrolls inside its own box (measured before the last padding edit), by design.
+- Not checked: tablet width, keyboard focus, sidebar opened on mobile, other browsers. No live API calls.
+
+### 4. Future design (planned, unverified)
+**AI Analyst (11F).** Floating button plus right-hand panel, shared by all pages (rendered from `app.py`); call path: panel -> `aeris.app` analyst module -> existing `Agent` -> read-only tools. Show evidence and limitations from `AgentAnswer`. Open points:
+- A fixed side panel is not a built-in Streamlit widget; likely a keyed container positioned with CSS, or `st.dialog`/`st.popover` as simpler fallbacks. Needs a spike.
+- The agent answers one question at a time (no chat memory) and searches all stored runs: it does not know the sidebar scope or reference time. "Explain this number" needs the page's scope passed in (agent/tool change) or a tool that returns the overview view model; decide at 11F.
+- Mock stays default; Gemini optional; no silent fallback.
+
+**Modes.** Historical Analysis = today's dashboard. Live Simulation = a replayer releasing scenario frames and telemetry in timestamp order into the real pipeline, label "SIMULATED LIVE". Live Monitoring = a real source adapter; "LIVE" only while connected. Constraints to solve before building replay:
+- The pipeline is batch. Re-running it on a growing prefix changes the content of a run, so `save_run` raises `RunConflictError`; `replace=True` would delete alert history. Needs a designed incremental write (or a separate disposable replay database) that keeps acknowledgements. **Not to be solved with `replace=True` on stored runs.**
+- Record ids and gap detection across prefixes must be checked: a gap is only known when the next frame arrives, and late or duplicate frames may change earlier conclusions.
+- A replay must use its own run ids so historical records are untouched.
+- `st.fragment(run_every=...)` is a candidate for refresh; unverified.
+
+### 5. Limitations
+As in 11B (no alert actions, timelines, search, analyst, authentication; fonts from Google Fonts; `data-testid` styling; Dockerfile does not copy `.streamlit/`; README testing paragraph stale).
+
+### 6. Next
+11C alert management, after review.
+
+### 7. Git status
+Nothing staged, committed, pushed or branch-switched; `.git/info/exclude` untouched; branch `main`. Uncommitted work from Phases 9 to 11B.1 is in the working tree (modified: `.env.example`, `CLAUDE.md`, `README.md`, `dashboard/app.py`, this file, `pyproject.toml`, `requirements.txt`, the two `__init__.py` under `agent/` and `llm/`; untracked: `.claude/`, `.streamlit/`, `dashboard/` additions, `src/aeris/app/`, agent and llm modules, their tests). `docs/PROJECT_NOTES.md` stays local-only.
+
+---
+
+## PHASE 11B - Dashboard foundation and visual identity (accepted; older sections below unchanged)
+
+### 1. Task completed
+`aeris.app` composition layer, dashboard shell with custom visual identity, **Security Overview** page and a small **Data & Scenarios** page. Phase 11C not started. The Phase 11A design was followed; the request to build 11B is taken as approval of it.
+
+### 2. Files
+| File | Purpose |
+| --- | --- |
+| `src/aeris/app/settings.py` | DB/data/config paths (`AERIS_DB_PATH`, `AERIS_DATA_DIR`, `AERIS_CONFIG`); never reads `.env` |
+| `src/aeris/app/pipeline.py` | production composition: ingest -> mock perceive -> reason -> alerts |
+| `src/aeris/app/scenarios.py`, `seeding.py` | scenarios A/B/C; idempotent seeding, conflicts reported, never replaced |
+| `src/aeris/app/session.py` | one database connection per unit of work |
+| `src/aeris/app/overview.py` | read-only overview view model and playback times |
+| `dashboard/app.py` | entry point: config, seeding, sidebar, navigation, banner, error states |
+| `dashboard/theme.py`, `components.py` | stylesheet; escaped HTML components and pixel logo |
+| `dashboard/screens/overview.py`, `data_status.py`, `__init__.py` | the two pages |
+| `.streamlit/config.toml` | dark theme, minimal toolbar, no usage stats, error type only |
+| `.claude/launch.json` | local preview launcher (dev convenience; delete or keep out of commits if unwanted) |
+| `tests/unit/test_app_layer.py`, `test_dashboard_app.py` | new tests |
+| `pyproject.toml`, `requirements.txt` | Streamlit floor raised to `>=1.68` |
+| `README.md`, `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` | documentation |
+
+No existing source module or test was changed. No telemetry access method was added (the overview does not need one; `db.ingestion.telemetry` already exists).
+
+### 3. Decisions and assumptions
+- Streamlit **1.68.0** installed into `.venv` (with pandas, altair, pyarrow). Uses `st.navigation`, `st.logo`, `st.html`, `segmented_control`, `select_slider`. No React, no new framework.
+- Run ids = scenario file names. "All" means exactly those three runs.
+- Playback: records whose evidence is complete by the reference time T (gaps: started by T). It is a retrospective view of stored analysis, not a pipeline re-run at T. Alert status is the current status.
+- "Active" = new + acknowledged. Severity bars are shares of the scoped alerts.
+- Zone cards: state at T comes from the stored zone timeline (run holding the latest sample <= T). Past a zone's last sample it is **Unknown**, so at the default "end" time under All, three zones read Unknown while still showing their last sample.
+- Seeding runs once per browser session, and again if a scenario run is missing. So a conflict is detected at session start.
+- Fonts: Silkscreen (headings, numbers, labels), Inter (text), JetBrains Mono (data), from Google Fonts with local fallbacks. Pixelify Sans was tried and dropped: its "2" read as "8".
+- The logo and pixel mark are original; the reference screenshots were used for style only.
+
+### 4. Tests actually run
+- `.venv/Scripts/python -m pytest` -> **863 passed, 2 skipped, 0 failed** (842 earlier + 21 new cases; the 2 skips are the opt-in live Gemini tests, not run). Re-run after the last style edit.
+- `python -m ruff check .` -> all passed. `python -m ruff format --check .` -> all formatted.
+- New coverage: settings, scenario selection, pipeline equals the tested composition, session closing and per-thread sessions, idempotent seeding with acknowledged/resolved history kept, run conflict, unreadable scenario, overview counts and filtering, reference time, no "empty" without evidence, gap state, AppTest (render, selector, slider, conflict message, corrupt DB, key not in output), HTML escaping.
+- **Browser check (local, built-in browser):** Security Overview at 1440x900, 1600x900 and 375x812, and Data & Scenarios at 1440x900. Found and fixed: unclear digits, logo mark stripped by `st.html`, misaligned zone rows, logo overlapping the banner on mobile, cramped gap table. No horizontal page overflow at 375 px (measured before the final mobile padding edit). Selector, slider and keyboard focus were NOT clicked through by hand (selector and slider are covered by AppTest).
+- No deployment or Docker testing. No live API calls. `.env` not read by me.
+
+### 5. Known issues and limitations
+- No alert actions, timelines, search or analyst pages yet. No authentication.
+- Styling relies partly on Streamlit `data-testid` attributes, which a Streamlit upgrade could change.
+- Streamlit hot-reloads only `app.py`; restart after editing other dashboard modules.
+- The Dockerfile does not copy `.streamlit/`, so a container would lose the config theme (the custom CSS still applies). Docker left untouched, as asked.
+- Fonts need internet access; offline the fallbacks apply. Loading them sends the viewer's IP to Google.
+- AppTest does not exercise the Data & Scenarios page; it was checked in the browser only.
+- README testing paragraph still calls storage and agent "unbuilt" (pre-existing, not changed).
+
+### 6. Recommended next phase
+11C: alert management (list, evidence, acknowledge/resolve with confirmation and history), after review.
+
+### 7. Git status
+Nothing staged, committed, pushed or branch-switched; `.git/info/exclude` untouched; branch `main`. New untracked: `src/aeris/app/`, `dashboard/components.py`, `dashboard/theme.py`, `dashboard/screens/`, `.streamlit/`, `.claude/`, the two new test files. Newly modified: `dashboard/app.py` (plus the already modified docs, `pyproject.toml`, `requirements.txt`). Earlier uncommitted Phase 9/10 work is unchanged. `data/processed/aeris.db` and `docs/PROJECT_NOTES.md` are not tracked.
+
+---
+
+## PHASE 11A - Dashboard architecture (design record, written before 11B; older sections below unchanged)
+Status: documentation fix done and dashboard design written for review. **No dashboard code, no dependency installed.** `dashboard/app.py` is still the empty placeholder.
+
+### A. Task completed
+1. README.md and CLAUDE.md now state that the two user-run live Gemini tests passed with `gemini-3.5-flash-lite`, and that this is not application verification.
+2. Inspected pipeline, storage, HistoryQueries, agent, config, scenario loading; checked key assumptions with a scratch probe; wrote the design below.
+
+### B. What the inspection established (facts the design rests on)
+- There is **no pipeline runner in `src/`**; the only composition (load -> ingest -> perceive -> reason -> alerts) lives in the test helper `tests/unit/storage_builders.py`. The dashboard needs a small `src` module for it.
+- Probe (temporary file DB, three scenarios): seeding works (A 20 frames/0 alerts, B 23/2, C 12 frames, 9 telemetry, 2 gaps, 0 alerts); re-saving identical output returns `unchanged` and **keeps acknowledged status and history**; a lifecycle write based on a stale record is refused (`IntegrityViolation`); a SQLite connection **cannot be used from another thread** (Streamlit reruns use different threads, so open one per rerun, never cache it).
+- `HistoryQueries` covers frames, observations, events, candidates, alerts + evidence, gaps, location status, vehicle history, text search. Telemetry, zone timelines and alert counts are not there: use `db.ingestion.telemetry`, `db.reasoning.timelines`, count in the view model. Frame-to-telemetry links have a reader (`select_telemetry_links`) but no repository method (one small read-only addition).
+- Alert lifecycle already exists (`aeris.alerts.lifecycle.acknowledge/resolve` + `AerisDatabase.update_alert`); the dashboard must use exactly that.
+- The agent takes an injected clock. The data is from January 2025, so wall-clock "today" would find nothing.
+
+### C. Architecture
+```
+dashboard/ (Streamlit UI only: widgets, layout; no rules, no SQL)
+     |  calls
+src/aeris/app/ (NEW, no streamlit import, unit-testable)
+     settings   DB path, data/config paths, scenario ids
+     seeding    scenario -> existing pipeline -> AerisDatabase.save_run
+     session    open DB per rerun (context manager)
+     views      read-only view models (overview, zones, alerts, search rows)
+     actions    acknowledge / resolve (lifecycle + update_alert)
+     analyst    build LLMClient + Agent, return AgentAnswer
+     |  uses (unchanged)
+HistoryQueries / repositories / AerisDatabase / alerts.lifecycle / Agent / llm.factory
+     |
+SQLite (data/processed/aeris.db, git-ignored)
+```
+Rules: dependencies point downward only; `aeris.app` composes and formats, never decides (no thresholds, no alert logic); reasoning/alerts never import it.
+
+### D. Pages and components
+`dashboard/app.py` (entry, `st.navigation`), `dashboard/components/` (banner, sidebar, badges, evidence panel, record tables), `dashboard/pages/`:
+
+| Page | Content | Source |
+| --- | --- | --- |
+| Security Overview | total; new / acknowledged / resolved (Active = new + acknowledged); severity distribution; monitoring gaps; recent alerts and confirmed events; candidates separate and labelled "not confirmed" | `get_alerts`, `get_events`, `get_candidate_events`, `get_monitoring_gaps` |
+| Monitoring | four zone cards and a per-zone timeline with distinct states: objects observed, **confirmed empty sample**, uncertain, inconclusive, **monitoring gap**, unknown; drone-wide gaps shown as "zone unknown"; frame text and linked telemetry (or why none) | timelines, `search_frames`, `search_observations`, telemetry |
+| Alerts | filters; severity, status, rule, time, zone; identity/manual-review flags; "entry" vs "presence only"; evidence drill-down; history; acknowledge/resolve with note and confirm step | `get_alerts`, `get_alert_evidence`, lifecycle |
+| Historical Search | tabs: frames, observations, events, candidates, vehicles; zone/type/time/text filters; property time shown | the matching `HistoryQueries` methods |
+| AI Security Analyst | question box; Mock/Gemini selector; answer, evidence, limitations, tool trace, time interpretation | `Agent`, `create_llm_client` |
+
+Sidebar (all pages): scenario (one or all), reference time, timezone. Every page carries a fixed banner: **"Simulated data - historical scenario playback. Not a live drone feed."** No "LIVE" indicator, no auto-refresh.
+
+### E. Data flow
+1. **Seed:** on first use `seeding` runs each scenario and calls `save_run(scenario_id, ...)`. Idempotent. On `RunConflictError` (code/config changed since the DB was written) show the error and let the operator pick a new DB file; never `replace=True` automatically, because that deletes alert history.
+2. **Read:** page -> open DB -> `views` -> `HistoryQueries`/repositories -> plain view models -> render -> close. Records are always keyed by `(run_id, id)` since ids repeat across runs. No caching of connections; data caching only if measured slow, and cleared after writes.
+3. **Write (alerts only):** re-read record -> `acknowledge`/`resolve(record, now, note)` -> `update_alert` -> rerun. A stale or illegal transition shows "already changed, reloaded". Lifecycle time is the real wall clock (an operator action), shown apart from the simulated event time.
+4. **Playback:** the reference time filters records to "up to T". Alert status shown is the current one, not the status as of T (labelled so).
+5. **Agent:** `analyst` builds `Agent(llm, HistoryQueries(conn), timezone, clock=lambda: reference_time)`; default reference = latest frame time of the selection. The agent stays read-only and single-question (no memory). It searches all stored runs, not just the sidebar one (stated in the UI; scoping would need an agent change, not proposed).
+
+### F. Providers, secrets, safety
+- Mock is the default and needs nothing. Gemini is selectable only if `GEMINI_API_KEY` is configured (environment or `.env`); otherwise the option explains how to set it. The key is never read into a widget, shown, logged or stored in session state.
+- A Gemini failure shows the safe message (plus error kind and HTTP status) and offers an explicit "Ask the mock instead" button, labelled as such. No silent fallback.
+- Frame text and model output are untrusted: render as plain text/dataframes, never `unsafe_allow_html` with data.
+- Note in the UI for Gemini: free-tier content may be used by Google to improve products; simulated data only.
+- No authentication exists. Locally fine; a public deployment would let anyone change alert status and spend the Gemini quota (decide before deploying: read-only demo mode, mock only, or add access control).
+
+### G. Dependencies and configuration
+- Install `streamlit` in 11B via the existing extra, raising the floor to `>=1.36` (for `st.navigation`). Charts use what Streamlit ships. No other new dependency. Gemini stays the optional `gemini` extra.
+- New optional settings: `AERIS_DB_PATH` (default `data/processed/aeris.db`), `AERIS_DATA_DIR` (default `data/raw`), `AERIS_CONFIG` (default `config/property.json`), resolved from the working directory (works with the Dockerfile's `/app`). Existing LLM variables unchanged.
+- Run command (after 11B): `streamlit run dashboard/app.py`.
+- Render: filesystem is ephemeral, so alert status is lost on redeploy and the DB re-seeds. Docker image still never built.
+
+### H. Phased plan and tests (each phase: stop for review)
+| Phase | Deliverable | Tests |
+| --- | --- | --- |
+| 11B Foundation | `aeris.app` settings/seeding/session, app shell, banner, sidebar, Overview | seeding counts per scenario, idempotence keeps alert status, conflict surfaced, overview numbers equal direct queries, app starts headless (`streamlit.testing.v1.AppTest`) |
+| 11C Alerts | list, evidence, acknowledge/resolve | legal/illegal/stale transitions, history preserved across reopen and re-seed, entry vs presence and ambiguous-identity labels, AppTest button flow |
+| 11D Monitoring | zone cards, timeline, telemetry | gap never shown as empty, confirmed-empty only from explicit evidence, scenario C gaps and missing telemetry, drone-wide gaps |
+| 11E Search | five tabs | results equal HistoryQueries, filters, IST day boundaries, hostile text inert, candidates never in events |
+| 11F Analyst | provider selector, answer/evidence | mock end to end, no key -> usable and clear message, Gemini via fake SDK, key absent from rendered output, explicit fallback |
+| 11G Hardening | polish, README, manual checklist; Docker/Render only if approved | manual walkthrough; full suite |
+
+Existing tests must stay green at every phase. UI tests cannot judge visual quality: that is a manual check in the browser.
+
+### I. Decisions proposed (please confirm or change)
+1. New `aeris.app` layer between UI and storage (recommended, keeps logic testable).
+2. "Active" = new + acknowledged.
+3. Persisted local DB seeded from scenarios (not in-memory), so alert actions survive restarts.
+4. Public-deployment policy (section F) can wait until 11G.
+
+### J. Files changed
+`README.md` (two Gemini status statements), `CLAUDE.md` (live-status statements, Phase 11A marked proposed), this file, `docs/PROJECT_NOTES.md` (section 33, local only). No source, test, config or dependency change.
+
+### K. Tests run
+`python -m pytest` -> **842 passed, 2 skipped, 0 failed** (after the documentation edits). `ruff check .` -> All checks passed. `ruff format --check .` -> 124 files already formatted. The live Gemini tests were not run by me (the 2 skips). The probe was a scratch script outside the repository, using a temporary database.
+
+### L. Limitations / unverified
+- Design only. `AppTest` behaviour with `st.navigation` and the chosen Streamlit version will be verified when installed in 11B.
+- README's testing paragraph still says storage, agent and dashboard are "unbuilt and untested", which is stale for storage and agent; left alone (outside this request).
+
+### M. Next step
+Review this design; then Phase 11B.
+
+### N. Git status
+Nothing staged, committed or pushed by me; branch `main` (last commit `69f0474 Phase 4-8 changes`); `.git/info/exclude` untouched; `.env` not read or modified; `docs/PROJECT_NOTES.md` stays local-only. Uncommitted: modified `.env.example`, `CLAUDE.md`, `README.md`, `docs/CLAUDE_HANDOFF.md`, `pyproject.toml`, `requirements.txt`, `src/aeris/agent/__init__.py`, `src/aeris/llm/__init__.py`; untracked: the Phase 9/10 modules in `src/aeris/agent/` and `src/aeris/llm/` and their tests.
+
+---
+
+## PHASE 10A.3 - Live Gemini verification (latest; older sections below are unchanged history and predate it)
+Status: **two opt-in live tests PASSED, executed by the user** in their own PowerShell terminal with their own key. I did not run them, see their output, or access the key; this section records the results as reported.
+
+### 1. User-executed live API verification (real requests to Google), model `gemini-3.5-flash-lite`
+| Test (`tests/live_gemini_test.py`) | Result | Time |
+| --- | --- | --- |
+| `test_gemini_answers_a_basic_question` | PASSED | 11.47 s |
+| `test_gemini_calls_a_read_only_tool_through_the_agent_and_answers_with_evidence` | PASSED | 12.30 s |
+
+What the assertions establish (from the test code):
+- Test 1: the question ended with status `answered` and non-empty text. It does not check that a tool was used or that the text is correct.
+- Test 2: status `answered`; at least one tool call succeeded; every requested tool name is in the registry; the AERIS evidence and limitations blocks are non-empty; the grounding check raised no issue (no unretrieved record ids cited).
+- Because test 2 finished with a final answer after a successful tool call, the real API accepted the request with AERIS's reduced tool declarations and the follow-up request carrying the model's steps and the `function_result`.
+
+Data: the test loads the three simulated scenarios into a test database with a fixed clock. No real surveillance data.
+
+### 2. Automated tests (separate; no real API, no key)
+Last run by me (Phase 10A.2, no code changed since): `python -m pytest` -> 842 passed, 2 skipped (the skipped two are these live tests, skipped by default). The Gemini tests in that run use a fake SDK, or the real SDK against a loopback server with a fake key. Ruff check and format check were clean. Not re-run for this documentation-only change.
+
+### 3. NOT verified
+- `gemini-3.8-flash` (the default model): last live result was HTTP 503 (high demand); it has not passed live.
+- Any other model, question, tool or multi-round sequence; which tool(s) Gemini chose is not recorded here.
+- Factual correctness or completeness of Gemini's prose (the grounding check is id-based only).
+- Live behaviour of error handling, retries and timeouts; rate limits; repeatability (one reported pass each).
+- The application as a whole, the dashboard (not built), Docker, deployment.
+- Which thinking level was in effect (the `.env` was not read; 10A.2 suggested `medium`).
+
+### 4. Outstanding
+- The default model is still `gemini-3.8-flash`; changing it is your decision.
+- `README.md` and `CLAUDE.md` still say live Gemini is untested; they were outside this request and need a matching one-line update.
+
+### 5. Git status
+Documentation-only change (`docs/CLAUDE_HANDOFF.md`, `docs/PROJECT_NOTES.md`). Nothing staged, committed or pushed; branch `main`; `.env` not modified or read.
+
+---
+
+## PHASE 10A.2 - Trying `gemini-3.5-flash-lite` (latest; older sections below unchanged)
+Status: documentation-verified and tested offline; **no live request made by me, no key read**. You will run the live tests.
+
+### 1. Live result reported by you
+`gemini-3.8-flash` fails with HTTP 503, Google reporting high demand. The diagnostics now surface this. A 503 shows the request reached the service; it does NOT show that our tool schemas, step format or model access are accepted.
+
+### 2. Verification of `gemini-3.5-flash-lite` (Google's docs, read today)
+- Model page: stable id `gemini-3.5-flash-lite` (latest update July 2026); function calling, thinking and structured outputs supported; text input/output; listed in the Interactions API supported-models table. Free tier is listed, and the page says free-tier content is used to improve Google's products (AERIS scenarios are simulated; do not send real surveillance data on the free tier).
+- Sources: ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite, .../whats-new-gemini-3.6 (covers 3.5 Flash-Lite), .../thinking, .../interactions.
+- Contract fit: documented changes for this model are (a) `temperature`/`top_p`/`top_k` deprecated - we send none; (b) a request must not end with a model turn - our history validation already requires a user input or function result last; (c) thought signatures must be preserved in stateless use - the adapter echoes the model's steps; (d) thinking level: **default is `minimal`; Google recommends `medium` or `high` for tool-calling/multi-step use to avoid premature tool termination.**
+
+### 3. Code change (small, off by default)
+Added optional `AERIS_GEMINI_THINKING_LEVEL` (`minimal|low|medium|high`), sent as `generation_config.thinking_level` only when set (`gemini.py`, `factory.py`, `.env.example`, live test, README, CLAUDE.md). Unset = request identical to before. An unknown value is a configuration error; a level a model does not support is rejected by Google (e.g. `gemini-3.8-flash` lists only low/medium/high, so do not leave `minimal` set when switching back). Default model unchanged (`gemini-3.8-flash`); mock provider, retry limits (max 2 retries, 60 s per request, 120 s total), registry and evidence handling untouched.
+
+### 4. `.env` change to test (edit yourself)
+```
+AERIS_GEMINI_MODEL=gemini-3.5-flash-lite
+AERIS_GEMINI_THINKING_LEVEL=medium
+```
+The live test reads `.env`, but real environment variables override it (none were set in the shell I used). Run:
+```powershell
+$env:AERIS_RUN_LIVE_LLM = "1"
+.venv\Scripts\python -m pytest tests/live_gemini_test.py -m live_llm -v
+```
+To revert, empty both values.
+
+### 5. Tests actually run
+- Gemini/agent/mock unit files: 230 passed. Full `python -m pytest`: **842 passed, 2 skipped** (live, opt-in). `ruff check .` clean; `ruff format --check .` 124 files formatted.
+- 3 new tests: nothing sent when unset; configured model + level reach the request; invalid level rejected; the real SDK (loopback, fake key) puts `model` and `generation_config.thinking_level` on the wire.
+
+### 6. Limitations
+Not verified live: availability of this model for your key/quota, that Google accepts our reduced tool schemas and echoed thought steps, answer quality of a Flash-Lite model (it may answer with fewer tool calls; the live test would then fail on "never used a tool"), and whether it is also overloaded. Free-tier limits may apply.
+
+### 7. Git status
+Nothing staged, committed or pushed; branch `main`; `.git/info/exclude` untouched; `.env` not read or modified; Phase 9/10A work still uncommitted.
+
+---
+
+## PHASE 10A.1 - Live Gemini failure: diagnosis and fix (latest; older sections below unchanged)
+Status: root causes of the generic error and the 425 s runtime identified and fixed and covered by tests; **the real Gemini request has NOT been re-run, so live Gemini is still unverified.** I did not call the API (no approval given to use your key).
+
+### 1. What the live run showed
+Both opt-in tests failed after 425.76 s with "The language model service reported an error" (error kind `provider`).
+
+### 2. Root causes (found by reading the code and exercising the REAL installed SDK, google-genai 3.9.0, against a local loopback server with a fake key)
+1. **Error mapping bug (why the cause was hidden).** `client.interactions.create()` raises `google.genai._interactions_errors.APIStatusError` subclasses (`AuthenticationError`, `NotFoundError`, `RateLimitError`, `BadRequestError`, `InternalServerError`, plus `APITimeoutError`/`APIConnectionError`). They expose `status_code`, `body`, `message` - not the `code` attribute of `google.genai.errors.APIError` that `_classify` read. So every HTTP error fell through to the default kind `provider`, and the generic sentence hid whether it was a bad key, wrong model, bad schema or quota. My Phase 10A fake errors used `code`, so the unit tests could not catch it.
+2. **Stacked retries (why 425 s).** `provider` is retryable, so permanent errors were retried; and the SDK retries by itself (a 500 produced 5 HTTP requests over ~7 s in my loopback test). AERIS's retries multiplied the SDK's, each attempt allowed a 60 s timeout, and there was no overall deadline. I cannot reproduce your exact 425 s (it depends on the real error), but the multiplication (and the `max_retries=1` live fixture: 2 AERIS attempts x up to 5 SDK requests x timeouts, for 2 tests) accounts for minutes.
+3. **API version mismatch (probable cause of the real failure, unconfirmed).** Google documents the Interactions endpoint as `/v1beta/interactions`; the installed SDK's default API version is `v1` and sent `POST /v1/interactions` in my loopback capture. Requests now pass `api_version="v1beta"` explicitly (configurable). Whether `/v1` also works is unknown to me; the live result will say.
+Request format otherwise matched the docs in the loopback capture (body keys `model, input, store, system_instruction, tools`; `user_input` step with text content; `x-goog-api-key` header). Model id `gemini-3.8-flash` is in Google's Interactions model table; whether your key can use it is unverified. Tool schemas (reduced subset) are accepted by the SDK client side; whether Gemini's server accepts them is unverified (a 400 `INVALID_ARGUMENT` would now show its message).
+
+### 3. Changes
+- `src/aeris/llm/gemini.py`: `_classify` reads `status_code` and `code`, understands the Interactions exception family by class name (no SDK import); SDK built with `HttpRetryOptions(attempts=1)` (its internal retries off); one retry policy in `_send`: max 2 retries (only rate_limit/timeout/network/provider), backoff 1/2/4/8 s cap, per-request timeout 60 s, **total deadline 120 s** (each attempt's timeout = min(60 s, time left); no retry that cannot fit); explicit `api_version` (`v1beta`); sanitized diagnostics built from the exception before it is dropped; WARNING log per failed attempt; unusable replies report only their shape (status, step types).
+- `src/aeris/llm/errors.py`: `LLMError.diagnostics` (values redacted, capped at 300 chars), `format_diagnostics`.
+- `src/aeris/llm/factory.py`: `AERIS_GEMINI_API_VERSION` (optional) in `LLMSettings`.
+- `src/aeris/agent/models.py`, `agent.py`: `AgentAnswer.llm_diagnostics` (operator-only; not in `full_text()`; user text unchanged and safe).
+- `tests/unit/test_gemini_diagnostics.py` (29 new), `tests/live_gemini_test.py` (failure messages include diagnostics; passes the API version), `.env.example`, `README.md`, `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` (section 30, local only).
+- Diagnostic fields: kind, exception class, http_status, provider_status (e.g. NOT_FOUND), provider_message (whitespace-collapsed, <=300 chars, key-shaped strings redacted), model, api, api_version, attempts, elapsed_s, timeout_s. Never the key, headers, or request contents. The provider message is Google's own text; it could in principle quote a field from our request, so treat diagnostics as operator-only.
+
+### 4. Tests actually run
+- `python -m pytest` -> **839 passed, 2 skipped, 0 failed** (810 + 2 skipped before). The 2 skipped are the opt-in live tests. The suite is slower (~9 s) because 7 new tests use the real SDK against a loopback HTTP server on 127.0.0.1 (fake key, no internet).
+- `python -m ruff check .` -> All checks passed; `python -m ruff format --check .` -> 124 files already formatted.
+- New tests cover: classification of the Interactions error family (13 cases); permanent errors not retried and keeping their category; `v1beta` and configurability; sanitized diagnostics (no key, no prompt text, length cap, safe user message, no chained cause); response-shape diagnostics; redacted logging; `AgentAnswer.llm_diagnostics`; total deadline and bounded worst case; backoff cap; failed request leaves history/cache untouched; the REAL SDK: request path `/v1beta/interactions`, body shape, 401/404/400 = 1 request, 429/500 = 3 requests (AERIS policy only), diagnostics.
+- Mutation checks (temporary, reverted): classification reading only `code`, SDK retries re-enabled, per-request timeout ignoring the deadline, API version `v1`: each failed at least one test.
+
+### 5. Runtime
+Before: 425.76 s for the 2 live tests (measured by you). After: not re-measured live. Bound by construction: one `complete()` call now takes at most ~120 s plus a few seconds of backoff, permanent errors fail on the first request (seconds), and a question can take at most `max_rounds` calls; a question that fails fails in one call. Verified with a fake clock (worst case <= 125 s) and with the real SDK against loopback (no hidden SDK retries).
+
+### 6. Remaining limitations / pending
+- **Live verification pending.** Next step is to run the opt-in test again; a failure now prints the HTTP status and Google's error status/message in the assertion. If `v1beta` is the wrong path or the schemas are rejected, that will show immediately.
+- Interactions API is Beta; generateContent is the stable fallback if live results disagree with the docs.
+- Provider messages could echo parts of the request; kept operator-only and capped.
+
+### 7. Git status
+Nothing staged, committed or pushed by me; branch `main`; `.git/info/exclude` untouched; `docs/PROJECT_NOTES.md` still local-only; `.env` is ignored. Phase 9/10A files remain uncommitted/untracked.
+
+---
+
+## PHASE 10A - Gemini LLM provider (latest task; older sections below are unchanged history)
+Date: 2026-12-16. Status: adapter implemented and unit-tested against a FAKE Gemini SDK. **No real Gemini request was made; live behaviour is untested.** Design choices PROPOSED pending review. Phase 10B not started.
+
+### 1. Task completed
+`GeminiLLMClient` behind the existing `LLMClient` interface, a provider factory/config layer, error mapping with bounded retries, secret redaction, tests, an opt-in live test, and docs. Mock remains the default and unchanged. No change to reasoning, alerts, storage/schema, tools, or the mock; the agent got one 3-line change (an `llm_error` answer now shows the error's fixed `user_message` when present, else the exception type as before).
+
+### 2. Files
+Created: `src/aeris/llm/gemini.py` (adapter), `src/aeris/llm/factory.py` (settings, `.env` reader, `create_llm_client`), `src/aeris/llm/errors.py` (`LLMError`, `LLMConfigurationError`, `LLMProviderError`, `redact`), `tests/unit/gemini_fakes.py` (fake SDK), `tests/unit/test_gemini_client.py` (63), `tests/unit/test_llm_factory.py` (14), `tests/unit/test_gemini_agent.py` (18), `tests/live_gemini_test.py` (2, opt-in, skipped by default).
+Modified: `src/aeris/llm/__init__.py` (exports), `src/aeris/agent/agent.py` (error text), `pyproject.toml` (extra `gemini = google-genai>=2.3.0`), `requirements.txt`, `.env.example` (empty placeholders), `README.md`, `CLAUDE.md` (section 18), `docs/PROJECT_NOTES.md` (section 29, local only), this file. Deleted: none. `.gitignore` already ignores `.env`; `.git/info/exclude` untouched.
+
+### 3. Architecture and API decisions (verified against Google's docs this session)
+- SDK: `google-genai` (`google.genai`), installed in the venv as 3.9.0; docs require >= 2.3.0 for the Interactions API. The deprecated `google-generativeai` is not used.
+- API: **Interactions API, stateless** (`client.interactions.create(model, input=[steps], tools, system_instruction, store=False, timeout)`), the pattern in Google's "Stateless function calling" docs. The docs mark it Beta and say generateContent is the stable choice for production; I chose Interactions because it is the recommended API for new work and its step types (`user_input`, `model_output`, `function_call`, `function_result`) map one-to-one to AERIS messages. If it proves unsuitable, only `gemini.py` changes.
+- Translation: system messages -> `system_instruction`; user -> `user_input`; assistant text -> `model_output`; assistant tool requests -> the model's own cached steps (thoughts/signatures echoed verbatim, as the docs require) or, on cache miss/edited history, rebuilt `function_call` steps; tool message -> `function_result` (`call_id` = call id); `ToolDefinition` -> `{"type":"function",name,description,parameters}`; `function_call` step -> `ToolCall` (id preserved; several per response supported); text -> final answer. History is validated before sending (every call answered, ends with user input/result).
+- The adapter never executes tools and the SDK is given no callables; the agent + `ToolRegistry` validate and run everything (tested, incl. Gemini asking for `run_shell`/`delete_run` and invalid arguments).
+- Default model `gemini-3.8-flash`: listed (non-preview) in Google's Interactions "Supported models" table. Not live-verified for my account/key; configurable via `AERIS_GEMINI_MODEL`.
+- Errors -> `LLMProviderError.kind`: authentication (401/403 or "API key not valid"), invalid_model (404), rate_limit (429), timeout (408/504/timeouts), network, provider (5xx/other), invalid_request (other 4xx / bad history), empty_response, malformed_response. Messages are fixed sentences; original exceptions not chained; key redacted. Retries: at most `max_retries`=2 (3 attempts) with 1 s/2 s backoff, only for rate_limit, timeout, network, provider. A failed call stores nothing and mutates no messages or database (tested).
+- Explicit provider limits: (1) AERIS `Message` cannot hold thought steps, so the adapter caches raw steps by call ids (64 entries) - a miss rebuilds `function_call` steps without thoughts, which a thinking model might reject (unverified); (2) narration text arriving with tool calls is not forwarded (LLMResponse is text XOR calls) but is kept in the echoed raw steps; (3) JSON-Schema reduced to Gemini's subset (`$ref` inlined; `additionalProperties`, `title`, `default`, min/max, `anyOf[X,null]` simplified) - the registry still enforces the full constraints; (4) multiple system messages are joined.
+
+### 4. Configuration and installation (PowerShell)
+```powershell
+.venv\Scripts\python -m pip install -e ".[gemini]"
+Copy-Item .env.example .env      # edit yourself; .env is git-ignored
+```
+`AERIS_LLM_PROVIDER=mock|gemini` (default mock), `GEMINI_API_KEY`, `AERIS_GEMINI_MODEL` (optional). `aeris.llm.create_llm_client(settings_from_env(env_file=".env"))`. Real environment variables override `.env`; `.env` is only read when a path is passed.
+
+### 5-6. Tests run and results (actual)
+- `python -m pytest` -> **810 passed, 2 skipped, 0 failed** (715 before). The 2 skipped are the live Gemini tests.
+- `python -m ruff check .` -> All checks passed. `python -m ruff format --check .` -> 123 files already formatted.
+- By kind: mocked-Gemini unit tests = 95 (client 63, factory 14 incl. 1 mock-default regression, agent-with-Gemini 18 incl. 1 using real SDK response types; the 18 + 63 + 14 = 95); existing mock-provider tests and scenario tests = the 715 pre-existing ones, all still passing; live Gemini = 0 run.
+- Mutation checks (temporary, reverted, suite green again): unbounded retries, unredacted error detail with provider text, disabled thought-step echo, disabled tool-result id validation: each failed at least one test.
+
+### 7. Was a real Gemini request made?
+**No.** No key was supplied or used; nothing was sent to Google. Unverified until you run the opt-in test: that Gemini accepts the reduced tool schemas and echoed steps, the `gemini-3.8-flash` id for your key, retry/timeout behaviour on real errors, and answer quality. Opt-in check (needs your key, sends real requests):
+```powershell
+$env:AERIS_RUN_LIVE_LLM = "1"
+.venv\Scripts\python -m pytest tests/live_gemini_test.py -m live_llm -v
+```
+It checks a basic question, a real tool request executed by the agent, and that AERIS evidence/limitations are present. It prints no key.
+
+### 8. Limitations and outstanding decisions
+- Interactions API is Beta; decide whether to keep it or move to generateContent after the live check.
+- Live failures are most likely in schema acceptance or step echoing; both are isolated in `gemini.py`.
+- No streaming, no conversation memory, no cost tracking; worst-case latency per question is bounded only by rounds x attempts x timeout (60 s default).
+- Anthropic provider still deferred.
+
+### 9. Next recommended step
+Run the live test with your own key and send me the (key-free) result so adapter fixes can be made if needed; then Phase 10B/11 (Streamlit dashboard) with a provider selector.
+
+### 10. Git status
+Nothing staged, committed or pushed by me; branch `main`; `.git/info/exclude` untouched. Phases 4-8 are committed by you; Phase 9 and Phase 10A files are still uncommitted/untracked (see `git status`: modified `.env.example`, `CLAUDE.md`, `README.md`, `docs/CLAUDE_HANDOFF.md`, `pyproject.toml`, `requirements.txt`, `src/aeris/agent/__init__.py`, `src/aeris/llm/__init__.py`; the new agent/llm modules and tests are untracked).
+
+---
+
+## PHASE 9 - Agent: tool calling and evidence-grounded Q&A (latest task; older sections below are unchanged history)
+Date: 2026-12-16. Status: implemented and tested with a deterministic MOCK model only; design choices PROPOSED pending review. Phase 10 not started.
+
+### 1. Architecture implemented
+`question -> Agent loop -> LLMClient (mock) -> tool calls -> ToolRegistry (validate, run read-only HistoryQueries method) -> structured result -> model -> ... -> final text -> code adds Evidence + Limitations -> AgentAnswer`.
+Responsibilities are separate: provider-independent messages and `LLMClient` interface (`aeris.llm`), the mock (`aeris.llm.mock`), tool definitions/registry/execution (`aeris.agent.tools`), the loop (`aeris.agent.agent`), time interpretation (`aeris.agent.timeparse`), evidence/limitations/grounding check (`aeris.agent.evidence`), request/response models (`aeris.agent.models`). No LangChain/LangGraph, no new dependency, no network, no API key. The pipeline, persistence layer, alert rules and config were not changed.
+
+### 2. Files
+Created: `src/aeris/llm/{models,client,mock}.py`; `src/aeris/agent/{models,timeparse,tools,evidence,agent}.py`; tests `tests/unit/{agent_builders,test_agent_time,test_agent_tools,test_agent_loop,test_agent_evidence,test_llm_mock}.py`, `tests/scenarios/test_agent_scenarios.py`.
+Modified: `src/aeris/llm/__init__.py`, `src/aeris/agent/__init__.py` (exports; were scaffolds), `CLAUDE.md` (status, section 17), `README.md`, this file, `docs/PROJECT_NOTES.md` (local only, section 28). Deleted: none.
+
+### 3. LLM interface design
+`LLMClient.complete(messages, tools) -> LLMResponse`. `Message(role system|user|assistant|tool, content, tool_calls, tool_call_id, name)`, `ToolCall(id, name, arguments)`, `ToolDefinition(name, description, parameters=JSON-Schema)`, `LLMResponse` = final `content` XOR `tool_calls` (validated; both/neither is rejected). A real provider adapter translates these to its wire format and raises on transport failure; the loop never changes. The agent treats every reply defensively: a non-`LLMResponse`, an invalid one, or a raised exception ends the question safely (`malformed_response` / `llm_error`).
+
+### 4. Mock LLM behaviour and limitations
+`MockLLMClient` is a stateless, deterministic planner: keyword/regex rules pick tools and arguments (zone, object type, colour, severity/status, alert id, time words, ISO dates/ranges, "at 15:30"), it requests tools through the normal interface (several in one round, or dependent ones: alert list -> evidence per alert, using run id and alert id read from the first result), then renders the returned records as text. It does NOT understand language: unrecognised phrasing falls back to a keyword search, a question it cannot use gets a clarification instead of a guess, and its "reasoning" is a rendering of tool results (so it is accurate by construction, not intelligent). It only requests tools that were offered. It exists to exercise the real loop, tools, validation and grounding deterministically; quality of free-form answers can only be judged with a real model (not tested here).
+
+### 5. Tools (all read-only, JSON-Schema from Pydantic models with extra fields forbidden)
+`search_frames`, `search_observations`, `get_events` (confirmed), `get_candidate_events`, `get_vehicle_history`, `get_alerts`, `get_alert_evidence` (needs `run_id`, `alert_id`), `get_monitoring_gaps`, `get_location_status` (`zone` + `at` or `time_of_day`[+single-day `period`]), `search_text`.
+Common optional filters: `run_id`, `zone`, `object_type`, `entity_id`, `text`, `limit` (1-200), and time as `period` (today | yesterday | this_morning | last_7_days | last_week | YYYY-MM-DD) OR `start`/`end` ISO (naive = property time; date-only `end` = end of that local day). Alerts also take `status`, `severity`, `rule_id`, `requires_manual_review`; events `event_type`.
+Envelope: `{tool, ok, found, count, total, truncated, range, records[], notes?}`; every record has `record_class` and `run_id`, UTC timestamps plus `<key>_local` property-time twins, and explanatory labels (`claim` for alerts: entry established / presence only / loitering; `identity`; `meaning` for events, gaps, observations; candidates carry `status: NOT CONFIRMED`). Errors: `{ok:false, error: unknown_tool|invalid_arguments|tool_error|too_many_calls, message}`; execution errors never expose paths or stack traces. Output is bounded by item count and by characters (`truncated` is reported).
+No tool can delete a run, replace data or change alert status; a test calls every tool and verifies row counts and history are unchanged.
+
+### 6. Tool-calling sequence (example, real output from scenario B)
+Q: "Show the evidence supporting alert ALR-002" ->
+1. model -> `get_alerts {}` (call_1); registry validates and runs `HistoryQueries.get_alerts`; result lists ALR-001 (loitering) and ALR-002 (restricted_zone_entry, entry established).
+2. model reads run id and alert id from that result -> `get_alert_evidence {run_id: scenario_b_security, alert_id: ALR-002}` (call_2).
+3. model -> final text: alert line, finding ("entry established: True; basis: zone observed empty at B-F009, object present at B-F020"), events, observations, frames.
+4. agent appends Evidence (alert, events, observations, frames B-F009/B-F020, entity hypothesis, finding; run ids) and Limitations; `rounds=2`, `tool_calls` = the two executed calls.
+
+### 7. Evidence-grounding approach
+- Evidence references are collected by code from successful tool outputs only (every frame/observation/event/alert/candidate/gap/entity/finding id with its run id); entity references are annotated as hypotheses.
+- Limitations are computed by code, not by the model: no records / failed tools ("not based on stored evidence"), absence not proof of absence, candidates not confirmed, presence-only (entry not established), identity unconfirmed / manual review, gaps = unknown, location not confirmed empty, sampled not continuous, vehicle tracks are hypotheses, keyword hits are leads, truncation.
+- Grounding check: record ids written in the answer (recognised by prefix OBS/EV/ALR/CAND/ENT/GAP/LOI/RZ and scenario-style frame ids) must have been returned by a tool; otherwise the draft is withheld, `grounding_issues` says why, and the retrieved evidence is still listed. This is best-effort (it cannot judge free-form claims without ids); the labelled tool results and system prompt carry the rest, and a real model's wording is untested.
+- `AgentAnswer.tool_calls` is built only from registry executions, so a model claiming to have run a tool does not appear in it.
+- Distinctions kept in the data the model sees: confirmed vs candidate (separate tools, labels), entry vs presence (rule id + claim text), ambiguous identity (`UNCONFIRMED`, compatible hypotheses unmerged, no entity assigned), empty vs gap (`confirmed_empty` only from explicit evidence).
+
+### 8. Time handling
+The agent takes an injected `clock`; `ask` reads it once per question. "Today" is the property-local date (`Asia/Kolkata`), not the UTC date: with reference 2025-01-16 20:00 UTC the property date is 2025-01-17 (tested). Periods convert to inclusive UTC bounds through `local_day_bounds`; naive explicit times are property time, aware times are kept; midnight-crossing ranges work (scenario B straddles local midnight; tested against direct queries). Unreadable or contradictory time (`tomorrow`, period+start, end<start) is rejected with a message, never guessed. `last_week` = previous Monday-Sunday; `last_7_days` includes today (my definitions; documented in the tool description and echoed in each answer as "Time interpreted as ..."). The system prompt states the timezone and today's property date.
+
+### 9. Tests and results (actual)
+Commands (project venv): `python -m pytest`, `python -m ruff check .`, `python -m ruff format --check .`.
+- `python -m pytest` -> **715 passed, 0 failed** (584 before; +131 collected cases: time 17, tools 38, loop 23, evidence 18, mock 24, scenarios 11).
+- Ruff check: All checks passed. Ruff format --check: 115 files already formatted.
+- Covered: registration (10 read-only tools, no write names, closed schemas), valid/invalid arguments, unknown tools (incl. `os.system`, `delete_run`), delegation to the exact `HistoryQueries` call with converted times, serialisation, missing alert, contained tool errors, bounds, read-only guarantee; loop: normal, sequential, parallel, final-without-tools, unknown tool, invalid-then-retry, tool error, max rounds, per-round cap, reused call id, six malformed-response shapes, provider failure, injected clock, determinism; evidence: ids match retrieved/stored records, ungrounded draft withheld, candidate/confirmed, entry/presence, ambiguous identity, gaps vs empty, no-match, truncation disclosure; scenarios A/B/C: today/yesterday alerts, alert evidence (two rounds), person in warehouse, warehouse gaps, candidates, blue SUV last seen, location inside a gap, midnight-crossing observations, DB unchanged afterwards.
+- Mutation checks (temporary, reverted, suite green again): grounding off, no round limit, candidate caveat removed, presence labelled as entry, UTC date used, gap labelled empty, extra arguments allowed, exception text leaked, naive time read as UTC: each failed at least one test.
+- Not tested/claimed: any real LLM, network, Docker, dashboard, deployment, notification delivery.
+
+### 10. Known limitations
+- Only the rule-based mock exists: answer quality, paraphrase handling and honesty of a real model's wording are unverified. The mock handles a fixed set of question shapes; ambiguous phrasing may pick a poor tool.
+- The grounding check recognises ids, not arbitrary claims; a model could still misstate a time or count without citing a new id.
+- Alert ids repeat across runs; the agent must carry `run_id` (tools and answers do). Cross-run questions list every run.
+- `get_location_status` without a run returns one row per run (runs with no data in range report unknown).
+- Tool output is capped (25 records / 30k chars by default), so large histories are summarised as truncated, not paged.
+- No conversation memory across questions (single-turn); no streaming; no authentication; no caching.
+
+### 11. Next recommended phase
+Phase 10 options (your call): (a) a real provider adapter behind `LLMClient` (Anthropic, key via environment, prompt/tool-schema checks, a recorded-response test harness, no secrets logged), or (b) the Streamlit dashboard over `HistoryQueries` and the agent. I would do (a) first so the dashboard can show real answers.
+
+### 12. Git status
+Nothing staged, committed or pushed; branch `main`; `.git/info/exclude` untouched; `docs/PROJECT_NOTES.md` stays local-only. All Phase 4-9 work is uncommitted.
+
+---
+
 ## PHASE 8 - SQLite persistence, FTS5 indexing and historical queries (latest task; older sections below are unchanged history)
 Date: 2026-12-15. Status: implemented and tested; design choices PROPOSED pending review. Phase 9 not started.
 

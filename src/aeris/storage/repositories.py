@@ -9,7 +9,7 @@ import sqlite3
 from typing import Literal
 
 from aeris.alerts.models import AlertRecord, AlertReport, SuppressedAlert
-from aeris.ingestion.models import DetectedGap, IngestedFrame, IngestionReport
+from aeris.ingestion.models import DetectedGap, IngestedFrame, IngestionReport, TelemetryLink
 from aeris.models.entity import Entity
 from aeris.models.event import Event
 from aeris.models.observation import Observation
@@ -90,6 +90,11 @@ class IngestionRepository:
     def telemetry(self, run_id: str) -> list[TelemetrySample]:
         w = Where().eq("run_id", run_id)
         return [x.item for x in readers.select_telemetry(self.conn, w)]
+
+    def telemetry_links(self, run_id: str) -> list[TelemetryLink]:
+        """Which sample each frame was linked to at ingestion, or why none was."""
+        w = Where().eq("run_id", run_id)
+        return [x.item for x in readers.select_telemetry_links(self.conn, w)]
 
     def gaps(self, run_id: str) -> list[DetectedGap]:
         w = Where().eq("run_id", run_id)

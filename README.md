@@ -1,129 +1,258 @@
 # AERIS — Autonomous Environmental & Risk Intelligence System
 
-AERIS is an agentic **Drone Security Analyst** prototype. The goal: watch a simulated commercial property through a docked drone's telemetry and video observations, remember what it has seen, raise rule-based alerts, index every frame, and answer questions about past events. *This describes the design target; see the status below for what exists today.*
+AERIS is a **Drone Security Analyst Agent** prototype. A docked drone watches a small property with four zones (Parking Lot, Main Gate, Warehouse, Garage). AERIS reads its telemetry and video frames, remembers what was seen, raises rule-based alerts with evidence, indexes every frame, and answers questions about the past.
 
-> **Project status: stages 1 (ingestion and validation), 2 (mock perception), 3 (context and temporal reasoning) 5 (alert engine) and 4 (SQLite/FTS5 storage and historical queries) implemented (architecture approved).** The Pydantic data models, ground-truth schema, scenario loader, three hand-authored simulated scenarios and the ingestion pipeline (validation, duplicate/conflict detection, ordering, telemetry linking, monitoring gaps) exist and are tested. **Stage 2 (perception) exists as a deterministic rule-based mock only; no LLM backend is wired in.** **Stage 3 (reasoning) infers entity hypotheses, zone-state timelines and confirmed events with evidence, keeps uncertain interpretations as separate *candidate events*, and reports loitering and restricted-zone conditions as findings. Stage 5 (alerts) turns qualifying confirmed findings into in-memory alert records with de-duplication and cooldown (a confirmed restricted-zone presence whose entity identity is ambiguous still raises a medium-severity alert that requires manual review, with no identity assigned; an "entry" alert is raised only when the evidence shows a transition into the zone, otherwise the alert says the object was observed present); candidate events can never raise an alert, and nothing is delivered anywhere.** The remaining stages (storage, agent, dashboard) are not implemented yet. Everything marked *(planned)* is not working. See [Current status](#current-status).
+> **Everything is simulated.** Video frames are hand-written text descriptions and telemetry is hand-written JSON. There is no drone, camera, computer-vision model or live feed. The dashboard replays stored scenarios.
 
-## Problem statement
+## Problem
 
-A property owner cannot watch camera or drone footage around the clock. A useful agent must do more than label single frames: it must remember that the same blue SUV entered at 03:41 and left at 03:56, notice that a person has been near the main gate for too long at midnight, tell "nothing was there" apart from "we were not watching", and later answer "show all SUV events".
+A property owner cannot watch drone footage around the clock. Labelling single frames is not enough. A useful analyst must:
 
-## Objectives
+- connect frames over time (the same person is still at the gate six minutes later);
+- tell "the area was empty" apart from "we were not watching";
+- raise an alert only when a stated rule is met, and show why;
+- answer "show all truck events" later, from stored records.
 
-- Process simulated drone telemetry and video frames (text descriptions).
-- Detect and log objects (vehicles, people) and events with context.
-- Keep context across the whole observation period (temporal reasoning).
-- Raise configurable security/safety alerts without flooding the operator.
-- Index every frame; query by time, zone or object.
-- Answer follow-up questions and summarise a monitoring session.
+## Feature specification
 
-## Core features
+**Value to the owner:** fewer hours spent reviewing footage, and alerts that can be checked in seconds because each one carries the frames that caused it.
 
-| Feature | Status |
+| Key requirement | How AERIS meets it |
 |---|---|
-| Four zones: Parking Lot, Main Gate, Warehouse, Garage | Modelled; used in 3 simulated scenarios |
-| Data models separating *empty observations*, *detections*, *events*, *monitoring gaps* | **Implemented** (validation only) |
-| Ground-truth annotations and three simulated scenarios | **Implemented** |
-| Pipeline logic that produces those four from input frames | Planned |
-| Entity tracking across frames (e.g. same SUV enters/parks/exits) | Planned |
-| Configurable alert rules (loitering, after-hours presence, long dwell, repeated entry, telemetry faults, monitoring gap) with de-duplication | Planned |
-| Frame-by-frame SQLite index queryable by time/object | Implemented (`aeris.storage`; FTS5 text search) |
-| Q&A over history and one-sentence summary | Planned |
-| Web dashboard (logs, alerts, indexed frames) | Planned |
-| Graceful degradation if LLM/API is unavailable | Planned |
+| Understand activity over time | Entity hypotheses, zone timelines, entry / dwell / exit / empty-period events |
+| Alert without flooding | Configurable rules, one alert per incident, cooldown |
+| Never overstate | Empty, detected, inferred and not observed are four separate states; uncertain readings are "candidates" and never alert |
+| Look things up | SQLite + FTS5 index of every frame; search by time, zone, object; question answering with cited records |
 
-## Architecture (approved)
+## What is implemented, simulated, optional and not built
 
-A seven-stage pipeline:
+| | |
+|---|---|
+| **Implemented** | Ingestion and validation, temporal reasoning, alert engine and lifecycle, SQLite/FTS5 storage, ten read-only agent tools and the tool-calling loop, evidence grounding, Streamlit dashboard, read-only public demo mode |
+| **Simulated** | Video frames (text), telemetry, the property, the three scenarios |
+| **Rule-based stand-ins** | Perception is a deterministic text extractor. The default analyst model ("Mock") is a fixed planner, not a language model: it answers common security questions and says when it does not understand one |
+| **Optional** | Google Gemini as the analyst's language model (local mode only, your own key) |
+| **Not built** | Real video or a vision model, live monitoring, LLM-based perception, one-sentence video summary, follow-up questions that remember the previous one, notifications, authentication |
 
-```
-1 Ingestion & validation -> 2 Perception -> 3 Context & temporal reasoning -> 4 Persistent storage
-   -> 5 Alert engine -> 6 Agent tools & retrieval -> 7 Streamlit dashboard
-```
+## Architecture
 
-The temporal layer keeps four things apart: **empty observations**, **object detections**, **inferred events**, and **monitoring gaps** (missing data is never treated as "empty"). Tracking, reasoning, alerting and indexing are deterministic code; the LLM is used at the edges (extraction, Q&A, summaries) behind an `LLMClient` abstraction, and the app runs without an API key using a mock/fallback client. Agent orchestration uses plain Python functions with explicit tool calling (no LangChain/LangGraph initially).
-
-## Technology stack
-
-Approved: Python 3.11+, Pydantic v2, SQLite + FTS5, Streamlit, pytest, Ruff, Anthropic Claude API (via abstraction), Docker, Render (initial target).
-Deferred: LangChain/LangGraph, real video/VLM perception, embeddings/vector search, larger dataset.
-
-## Repository structure
-
-```
-config/property.json    property timezone (Asia/Kolkata) + rule parameters
-src/aeris/models/       data models (implemented); timestamps stored in UTC
-src/aeris/config.py, timeutil.py   configuration models, UTC<->local helpers (implemented)
-src/aeris/datasets/     ground-truth schema + scenario loader (implemented)
-src/aeris/ingestion/   stage 1: validation, dedup/conflicts, ordering, telemetry links, gaps (implemented)
-src/aeris/perception/  stage 2: Perceiver interface + deterministic mock extractor + evaluator (implemented; no LLM backend)
-src/aeris/reasoning/   stage 3: entity association, zone-state timelines, events with evidence, rule findings (implemented; no alerts)
-src/aeris/alerts/   stage 5: eligibility, severity mapping, incident de-duplication / cooldown, alert records and lifecycle (implemented; in-memory only)
-src/aeris/storage/   stage 4: SQLite persistence, FTS5 index, historical queries
-src/aeris/{agent,llm}/   pipeline stages (scaffold only)
-dashboard/            Streamlit app (scaffold only)
-data/raw/ (3 scenarios)   data/annotations/ (3 answer keys)   data/processed/ (future predictions)
-tests/{unit,integration,scenarios,edge_cases}/
-docs/                 handoff notes
-pyproject.toml  requirements.txt  Dockerfile  .env.example
+```mermaid
+flowchart LR
+    R[data/raw<br/>frames + telemetry] --> I[1 Ingestion<br/>validate, dedup, order, gaps]
+    I --> P[2 Perception<br/>rule-based]
+    P --> T[3 Temporal reasoning<br/>entities, events, findings]
+    T --> A[5 Alert engine]
+    T --> S[(4 SQLite + FTS5)]
+    A --> S
+    S --> G[6 Agent<br/>10 read-only tools]
+    L[Mock or Gemini] <--> G
+    S --> D[7 Streamlit dashboard]
+    G --> D
 ```
 
-## Setup
+The core is deterministic Python. A language model, when used, only chooses which read-only tool to call and words the answer. It cannot create events or alerts, change records or see data outside the selected scenario and reference time.
+
+Design details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Stack:** Python 3.11+, Pydantic v2, SQLite + FTS5, Streamlit, pytest, Ruff, `google-genai` (optional). No agent framework: the tool loop is plain Python.
+
+## Data flow
+
+1. A scenario file holds frames (`id`, time, zone, description) and telemetry samples. It contains no answers.
+2. Ingestion rejects invalid records, sets aside conflicting duplicates, orders by time, links telemetry and records monitoring gaps.
+3. Perception turns each frame into detections, an explicit "empty", or "inconclusive".
+4. Reasoning builds events and rule findings, keeping the frame IDs as evidence.
+5. The alert engine re-checks each finding against `config/property.json` and creates alerts.
+6. Everything is written to SQLite in one transaction. The dashboard and the agent read from there.
+
+## Agentic workflow
+
+`question → model asks for a tool → AERIS validates and runs it → result returns to the model → answer`
+
+The ten tools are `search_frames`, `search_observations`, `get_events`, `get_candidate_events`, `get_vehicle_history`, `get_alerts`, `get_alert_evidence`, `get_monitoring_gaps`, `get_location_status` and `search_text`. Rounds and calls are capped. The evidence list and limitations under each answer are computed by code from the tool results, not written by the model, and an answer citing a record no tool returned is withheld.
+
+## Scenarios
+
+| Key | Scenario | Frames stored | Shows |
+|---|---|---|---|
+| A | Normal monitoring | 20 | Routine vehicles and people, no alerts |
+| B | Security incidents | 23 | Loitering at the main gate, restricted-zone entry to the warehouse |
+| C | Edge cases | 12 (of 13 delivered) | Missing frames, duplicates, uncertain sightings |
+
+## Alert rules
+
+| Rule | Condition | Severity |
+|---|---|---|
+| Loitering | A person at the main gate for at least 300 s, sightings no more than 180 s apart | medium |
+| Restricted-zone entry | A person or vehicle enters the warehouse, and the transition is evidenced | high |
+| Restricted-zone presence | Seen in the warehouse, but no transition is evidenced | high |
+| Ambiguous identity | As above, but it is unclear which tracked entity it is | medium, manual review |
+
+- A repeat within the 1800 s cooldown joins the same incident.
+- Alerts move `new → acknowledged → resolved`; history is append-only.
+- Sparse sightings cannot prove continuous presence, so they produce no loitering alert.
+- Unknown, uncertain or missing observations never raise an alert.
+- There is no time-of-day ("after hours") rule.
+
+Each alert stores its reason, recommended action, severity rationale, events, observations and frames.
+
+## Screenshots
+
+*To be added. Capture list in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md#screenshot-checklist).*
+
+| Screen | Placeholder |
+|---|---|
+| Overview | `[screenshot: overview]` |
+| Alert investigation with evidence | `[screenshot: alert]` |
+| Activity History | `[screenshot: search]` |
+| AI Security Analyst with evidence | `[screenshot: analyst]` |
+
+## Installation
+
+Windows PowerShell, from the repository root:
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
 ```
 
-Optional extras (needed once those stages are built): `".[llm]"` (Anthropic SDK), `".[dashboard]"` (Streamlit). Copy `.env.example` to `.env`; an API key is optional.
+```powershell
+.venv\Scripts\python -m pip install -e ".[dashboard,gemini,dev]"
+```
 
-## Running the application *(pending)*
+On macOS or Linux use `.venv/bin/python`. The `gemini` extra is only needed for Gemini and for two of the offline tests.
 
-The dashboard (`dashboard/app.py`) is an empty placeholder. Docker image: *(pending — Dockerfile written but never built; Docker not available in the dev environment yet)*. Render deployment: *(pending)*.
+## Run locally
+
+```powershell
+.\run_dashboard.ps1
+```
+
+This runs `.venv\Scripts\python -m streamlit run dashboard/app.py` and refuses to start a second server on a busy port. The server lives in that terminal: **keep it open**. If it stops, the browser shows Streamlit's "Connection error" box; start it again and reload the page. Do not use a plain `streamlit run`: it may be a different, older installation that cannot run this app.
+
+Open http://localhost:8501. No API key is needed. On first run the three scenarios are processed into `data/processed/aeris.db`. Existing runs are never replaced.
+
+| Variable (real environment variable) | Meaning |
+|---|---|
+| `AERIS_DEMO_MODE` | `true` = read-only public demo |
+| `AERIS_DB_PATH` | Database file (default `data/processed/aeris.db`) |
+| `AERIS_DATA_DIR` | Data directory (default `data`) |
+| `AERIS_CONFIG` | Property configuration (default `config/property.json`) |
+
+Local mode allows alert acknowledge/resolve and has **no authentication**. Do not expose it to the internet.
+
+## Optional: Gemini
+
+Copy the template, then edit `.env` yourself. `.env` is git-ignored; never commit a key.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+| Variable | Meaning |
+|---|---|
+| `GEMINI_API_KEY` | Your own Google AI Studio key |
+| `AERIS_GEMINI_MODEL` | Model id (default `gemini-3.8-flash`) |
+| `AERIS_GEMINI_API_VERSION` | Default `v1beta` |
+| `AERIS_GEMINI_THINKING_LEVEL` | Optional: `minimal`, `low`, `medium`, `high` |
+
+The analyst always starts on Mock. Choose Gemini in the analyst panel to send your question, and the records the tools return for it, to Google.
+
+**Verification status:** automated tests use a fake SDK. The two opt-in live tests passed once, run by the project owner with `gemini-3.5-flash-lite`: one basic answer and one tool call. That checks the integration path only, not answer accuracy. The default model `gemini-3.8-flash` has not passed a live test (it returned HTTP 503).
+
+## Public demo mode
+
+Set `AERIS_DEMO_MODE` for any deployment that others can open:
+
+```powershell
+$env:AERIS_DEMO_MODE = "true"
+```
+
+- The database connection used by the app is read-only (`PRAGMA query_only`), so alert changes fail even if a button were forced.
+- Only Mock is offered. No key or `.env` file is read, and Gemini cannot be built.
+- Scenario selection, playback, Zone Monitoring, Security Alerts, Activity History and the AI Security Analyst all work.
+- The setting is read from the server environment; nothing in the browser can change it. A misspelled value counts as on.
 
 ## Testing
 
 ```powershell
-.venv\Scripts\python -m pytest
+.venv\Scripts\python -m pytest -q
+```
+
+```powershell
 .venv\Scripts\python -m ruff check .
+```
+
+```powershell
 .venv\Scripts\python -m ruff format --check .
 ```
 
-Currently 584 tests cover the data models, timezone/config handling, rule-boundary definitions, the annotation schema, scenario-file consistency, the mock perception stage (empty/single/multiple objects, partial and uncertain wording, unsupported or ambiguous text, scoring against ground truth), the reasoning stage (entity association, zone-state timelines, event inference, loitering and restricted-zone findings, evidence, candidate events, scoring against the annotated events), the alert stage (eligibility, severity, de-duplication, cooldown, incident lifecycle, candidate isolation, ambiguous-identity alerts that require manual review, restricted-zone entry versus presence, scoring against the annotated alerts), and the ingestion stage (duplicates, conflicts, ordering, gap boundaries, telemetry linking, and agreement with the ground-truth `ingestion_issues` and `expected_gaps` of all three scenarios). Stages after alerts (storage, agent, dashboard) are unbuilt and untested; Docker and deployment remain untested. Scores on the three small hand-made scenarios (written by the same author as the rules) show agreement with those scenarios only; they are not evidence of real-world accuracy. The storage tests cover the SQLite schema, foreign keys, atomic and idempotent writes, alert-lifecycle persistence across reopening, FTS5 search/synchronisation and the historical queries, plus a round trip of scenarios A, B and C. Planned layers: unit, integration, chronological scenario, edge-case, ground-truth AI evaluation, agent-answer evaluation, manual dashboard checks. An LLM is never the sole evaluator of another LLM.
+Last run (Python 3.13.9, Windows): **1027 passed, 2 skipped** (the opt-in live Gemini tests); Ruff check and format check clean. The default run makes no network calls.
 
-## Example expected outputs *(illustrative targets, not real output)*
+The tests cover the models, ingestion, perception, reasoning, rule boundaries, alerts, storage and search, agent tools and loop, evidence, providers (fake SDK), dashboard pages, demo mode and error handling.
+
+### Agreement with the annotated scenarios
+
+These numbers compare pipeline output with hand-written answer keys for three small scenarios, written by the same author as the rules. They show that the rules behave as specified. **They are not real-world accuracy figures.**
+
+| Measure (matched / expected) | A | B | C |
+|---|---|---|---|
+| Object detections | 6/6 | 9/9 | 4/4 |
+| Confirmed events | 11/11 | 13/13 | 8/10 |
+| Candidate events | none | none | 2/2 |
+| Alerts | 0 expected, 0 raised | 2/2 | 0 expected, 0 raised |
+
+No false positives were recorded in any row. The two C events not reported as confirmed are uncertain ones that AERIS reports as candidates by design. Latency, scale and language-model answer quality have not been measured.
+
+## Docker
+
+The image runs in demo mode by default, as a non-root user, with a health check.
+
+**These commands have not been run by the author: Docker was not available, so the image is unbuilt and unverified.**
+
+```powershell
+docker build -t aeris .
+```
+
+```powershell
+docker run --rm -p 8501:8501 aeris
+```
+
+## Deployment
+
+`render.yaml` describes one Docker web service on Render in demo mode, with automatic deploys off. **It has not been deployed or validated.** To use it: push the repository to GitHub, create a Blueprint in Render from it, and deploy manually.
+
+The database is built from the scenario files when the container starts. Treat the hosting filesystem as temporary: a redeploy or restart may start from a fresh database. This is harmless for the read-only demo, but it means AERIS cannot keep operator alert history on such hosting.
+
+**Public demo URL:** *not deployed yet.*
+
+## Repository structure
 
 ```
-LOG    03:41  Parking Lot  Blue SUV entered (entity E-001)
-LOG    03:45  Parking Lot  Blue SUV remains parked (4 min)
-LOG    03:56  Parking Lot  Blue SUV exited after 15 min
-ALERT  00:01  Main Gate    [HIGH] Person loitering at main gate (> 5 min, after hours)
-GAP    02:10–02:25  Warehouse  Monitoring gap: 15 min without data (not "empty")
-QUERY  "show all SUV events" -> 1 visit (E-001: entered 03:41, parked, exited 03:56)
+config/property.json     timezone and rule thresholds
+data/raw/                three input scenarios
+data/annotations/        answer keys, used only by tests
+src/aeris/               ingestion, perception, reasoning, alerts, storage, agent, llm, app
+dashboard/               Streamlit UI
+tests/                   automated tests
+docs/                    architecture, demo script, submission checklist, handoff
+Dockerfile  render.yaml  requirements.txt  pyproject.toml
 ```
 
-## Current status
+## Limitations
 
-- [x] Requirements analysed; architecture and stack approved
-- [x] Repository scaffolded; smoke test, Ruff and pytest configured (no business logic)
-- [x] Data models, annotation schema, loader; three hand-authored annotated scenarios (normal, security incidents, edge cases)
-- [x] Stage 1 ingestion and validation (`aeris.ingestion`): rejects, duplicates/conflicts, ordering, telemetry links, monitoring gaps
-- [x] Stage 2 perception, mock backend (`aeris.perception`): text frame -> observations; LLM backend not built
-- [x] Stage 3 reasoning (`aeris.reasoning`): entity hypotheses, zone-state timelines, events, loitering / restricted-zone findings (no alerts)
-- [x] Candidate events (`aeris.reasoning`): uncertain interpretations kept apart from confirmed events
-- [x] Stage 5 alert engine (`aeris.alerts`): in-memory alert records; no storage, no notification delivery
-- [x] Stage 4 storage (`aeris.storage`): SQLite persistence, FTS5 text index, historical query methods; no agent, dashboard or API yet
-- [ ] Pipeline stage 6 (agent tools)
-- [ ] Streamlit dashboard, Docker build, Render deployment
-- [ ] Project write-up and demo
+- Input is text, so visual perception is not evaluated at all.
+- The text extractor and the Mock analyst understand only limited wording. Mock says when it does not understand a question, but it may also answer a narrower or broader question than the one asked, so check the evidence.
+- Entity association is a hypothesis, not proof of identity.
+- Three small scenarios; thresholds are hand-chosen.
+- One property, one drone, one process; SQLite; not tested at scale.
+- No authentication or user accounts. The public demo is read-only for that reason.
+- No rate limiting on the public demo.
+- Display fonts load from Google Fonts, with local fallbacks.
 
-## Limitations *(by design of the plan)*
+## Future work
 
-- Input is simulated text, not real video; perception quality is therefore not evaluated on pixels.
-- Single process, single property; not horizontally scaled.
-- Rule thresholds are hand-chosen, not learned.
-- Today only the data models, configuration, and simulated datasets exist. The gap, loitering and restricted-zone rules are defined as an executable specification in the tests (`tests/reference_rules.py`), not yet as application code.
+Real video with a vision-language model, live ingestion from a drone, follow-up questions with conversation memory, a session summary in one sentence, notifications, authentication and roles, a larger independently annotated dataset, and persistent hosted storage.
 
-## Future scope
+## AI tool use
 
-Real video ingestion with a vision-language model, multi-drone/multi-site streaming (queue + partitioned storage), vector search over frame embeddings, push notifications, operator feedback loop to tune rules.
+The project was built with AI coding assistance, directed and reviewed in phases. The process is described in the project report.

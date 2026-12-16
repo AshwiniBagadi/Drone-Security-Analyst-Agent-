@@ -1,8 +1,6 @@
-# Runtime dependencies for deployment (Docker/Render).
-# Source of truth is pyproject.toml; keep these in sync.
-# streamlit and anthropic are listed now because they are approved for the deployed app,
-# but they are NOT installed in the local scaffold venv until those stages are built.
-pydantic>=2.6
-tzdata>=2024.1
-streamlit>=1.35
-anthropic>=0.40
+# Runtime dependencies for the Docker image, pinned to the versions the tests ran with.
+# pyproject.toml holds the supported ranges; change both together and rerun the tests.
+pydantic==2.14.4
+tzdata==2026.6
+streamlit==1.68.0
+google-genai==3.9.0  # optional Gemini provider; unused in the public demo
