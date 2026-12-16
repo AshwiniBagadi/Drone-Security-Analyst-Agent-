@@ -14,6 +14,7 @@ from pathlib import Path
 from aeris.agent.agent import Agent
 from aeris.agent.models import AgentAnswer, ToolResult
 from aeris.agent.tools import ToolContext, ToolRegistry
+from aeris.app import filter_guard
 from aeris.app.answer_view import Records, build_records
 from aeris.app.overview import observed_types
 from aeris.app.scoped_history import ScopedHistory
@@ -60,7 +61,8 @@ class AnalystContext:
         return (self.selection, self.run_ids, self.reference)
 
     def describe(self) -> str:
-        scope = "all scenarios" if self.selection == "All" else f"scenario {self.selection}"
+        noun = "scenarios" if " and " in self.selection else "scenario"
+        scope = "all scenarios" if self.selection == "All" else f"{noun} {self.selection}"
         local = to_local(self.reference, self.timezone).strftime("%d %b %Y %H:%M")
         return f"{scope}, records up to {local} ({self.timezone})"
 
@@ -129,6 +131,10 @@ class _RecordingRegistry(ToolRegistry):
         return result
 
 
+class _GuardedRegistry(filter_guard.FilterGuard, _RecordingRegistry):
+    """For a language model: the requested filters are enforced, and outputs are kept."""
+
+
 def ask(db: AerisDatabase, context: AnalystContext, llm: LLMClient, question: str) -> AgentAnswer:
     """One independent question, answered only from the context's scope and time."""
     return ask_with_records(db, context, llm, question)[0]
@@ -161,6 +167,8 @@ def ask_with_records(
                 "scenario selection and ask again.",
             )
         run_ids = tuple(r for r, letter in named.items() if letter in intent.scenarios)
+    if not offline and (why := filter_guard.refusal(intent, question)):
+        return _refused(question, why)
     searched = context
     if run_ids != context.run_ids:
         searched = replace(context, selection=" and ".join(intent.scenarios), run_ids=run_ids)
@@ -170,7 +178,7 @@ def ask_with_records(
         "'today' mean that reference time. The data is simulated."
     )
     history = ScopedHistory(db, run_ids, context.reference)
-    registry = _RecordingRegistry()
+    registry = _RecordingRegistry() if offline else _GuardedRegistry(intent)
     agent = Agent(
         llm,
         history,
@@ -181,11 +189,26 @@ def ask_with_records(
         **(_MOCK_LIMITS if offline else {}),
     )
     answer = agent.ask(question)
+    enforced = not offline and registry.enforcing
+    if enforced and answer.status == "answered" and not registry.ran:
+        return _refused(
+            question,
+            "I could not tell what matches your filters: the language model ran no look-up that "
+            "applies them, so its reply is not shown. Ask again, or switch to Mock.",
+        )
     limits = [
         f"Only {searched.describe()} was available to the analyst.",
         "An alert or event is included only once all its evidence is at or before that time.",
         *answer.limitations,
     ]
+    if enforced:
+        blocked = [c for c in answer.tool_calls if c.error_code == filter_guard.BLOCKED]
+        if blocked:
+            limits.append("A look-up that could not apply your filters was blocked.")
+        if len(blocked) == sum(not c.ok for c in answer.tool_calls):  # nothing really failed
+            limits = [x for x in limits if not x.startswith("Some look-ups failed")]
+        if missed := registry.not_looked_up():
+            limits.append(f"The model did not run: {', '.join(missed)}.")
     if any(e.kind == "alert" for e in answer.evidence):
         limits.append("Alert status is the current one, not the status at the reference time.")
     if searched is not context:
@@ -200,6 +223,8 @@ def ask_with_records(
         focus=offline,
         run_ids=run_ids,
     )
+    if not offline:
+        records = replace(records, enforced=enforced, ran=tuple(registry.ran))
     return answer.model_copy(update={"limitations": limits, "llm_diagnostics": {}}), records
 
 

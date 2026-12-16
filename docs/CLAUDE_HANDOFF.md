@@ -1,6 +1,187 @@
 # Claude → ChatGPT Handoff
 
-## Security — GitHub secret-scanning alert, "Google API Key" (latest; awaiting review)
+## Current state (as of Phase 11I.2.2) — read this first
+
+Sections further down are a dated history. Where they disagree with this block, this block is right.
+
+| | |
+|---|---|
+| Tests | `pytest -q`: **1288 passed, 2 skipped** (opt-in live Gemini tests); `ruff check .` passed; `ruff format --check .`: 174 files formatted |
+| Git | branch `main`; last commit `6f15145` (user). Nothing staged, committed or pushed by Claude. Uncommitted (11I.2 refinements, 11I.2.1, 11I.2.2): 7 modified, 3 new |
+| Gemini | tested with a fake SDK only since the two Phase 10A live tests; analyst filter safety never tried against the live service |
+| Deployment | Docker image and Render blueprint unbuilt and undeployed |
+
+**Analyst filters**
+| | Mock | Gemini |
+|---|---|---|
+| Scenario scope and playback time | enforced | enforced |
+| Filters in the question (severity, status, vehicle type, colour, activity, alert rule, zone, period) | applied; several values OR-ed, different filters AND-ed | **enforced by AERIS**: the same look-ups as the Mock; the model's own arguments are discarded |
+| Filters that cannot be read or applied | refused | refused before the model is called |
+| A word AERIS cannot account for ("riskiest", "dent") | ignored | refused before the model is called |
+| Question with no filter | unfiltered | the model chooses; labelled "Filters chosen by the model, not enforced" |
+| The wording of the answer | composed from records | the model's own words; **not** verified against the filters |
+
+## Phase 11I.2.2 — Unrecognised conditions are refused for Gemini (latest; awaiting review)
+
+### 1. Work completed
+A question containing a word AERIS cannot account for is now refused before Gemini is called, and the word is named. Before, "Show the riskiest alerts" went to Gemini, which could rank by its own idea of risk.
+
+### 2. Files
+| File | Change | Why |
+|---|---|---|
+| `src/aeris/llm/intents.py` | `unrecognised_words` and its word list | find words that are neither a known value, place, time, subject nor grammar |
+| `src/aeris/app/filter_guard.py` | refusal uses it; new message lists supported filters | refuse and explain |
+| `tests/unit/test_analyst_unrecognised.py` (new) | 46 test cases, fake SDK | the required cases and boundaries |
+| `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` (local only) | records | |
+None deleted. No change to the Mock, scoping, evidence handling, tools, agent loop, dashboard code, rules, schema or data.
+
+### 3. Decisions and assumptions
+- **A list of understood words, not a list of banned ones.** A banned list only stops modifiers someone thought of.
+- The check is for non-Mock providers only. The Mock was left as it was.
+- A time word counts as understood only if the time was actually read, so "overnight" or "after 09:00" is refused.
+- "restricted" counts only with a place or the entry/presence rule; "restricted zone alerts" alone is refused, because it would otherwise include loitering alerts.
+- A keyword search's own words are accepted: they are applied as keywords.
+- It errs towards refusing. A harmless unlisted word also refuses the question.
+
+### 4. Tests actually run
+- `.venv/Scripts/python.exe -m pytest -q`: **1288 passed, 2 skipped**, 0 failed.
+- `.venv/Scripts/python.exe -m ruff check .`: passed.
+- `.venv/Scripts/python.exe -m ruff format --check .`: 174 files already formatted.
+- No live API request.
+
+### 5. Browser checks performed
+Fake Gemini SDK and key, nonexistent `.env` path, throwaway database, full Analyst page; removed afterwards.
+| Question | 1440x900 | 375x812 |
+|---|---|---|
+| "Show high-severity alerts" | enforced | enforced |
+| "Show high and medium alerts" | both enforced | both enforced |
+| "What alerts were raised?" | answered, "not enforced" | same |
+| Unsupported condition | "riskiest" refused | "vehicles with a dent" refused |
+No page overflow or Streamlit exception. The server log showed 12 fake model calls: two for each of the six answered questions, none for the refusals.
+
+### 6. Limitations and untested cases
+- **Ordinary questions can be refused** when they use a word not on the list, for example "What should I investigate first?" (ranking), "What happened while I was away?", "List the alerts from the weekend". The user can rephrase or use Mock.
+- A listed word used with a narrowing meaning is not caught: e.g. "did anyone look inside?" or a word order that changes meaning. The check looks at words, not sentences.
+- Some questions were already refused by the parser and still are ("When did the blue truck arrive?").
+- Gemini's prose is still not verified; live behaviour is untested.
+- English only. Not checked in the browser this phase: drawer, Mock, provider errors, scenario refusals.
+
+### 7. Next steps
+Your review, then `docs/SUBMISSION_CHECKLIST.md`. Docker and deployment remain unverified.
+
+### 8. Git status
+Branch `main`, last commit `6f15145`. Nothing staged, committed or pushed by Claude. Modified: `CLAUDE.md`, `dashboard/screens/answers.py`, `docs/CLAUDE_HANDOFF.md`, `src/aeris/app/analyst.py`, `src/aeris/app/answer_view.py`, `src/aeris/llm/intents.py`, `tests/unit/test_analyst_filters.py`. New: `src/aeris/app/filter_guard.py`, `tests/unit/test_analyst_gemini_filters.py`, `tests/unit/test_analyst_unrecognised.py`. `docs/PROJECT_NOTES.md` stays ignored.
+
+---
+
+## Phase 11I.2.1 — Gemini filter safety (awaiting review)
+
+> **Historical record.** Its limitation about unknown qualifying words is addressed by 11I.2.2; its test count and Git status are as of that phase. See **Current state**.
+
+**Problem.** Gemini chose its own tool arguments, so "high and medium severity alerts" could return every alert, or only the high ones.
+
+**Changes**
+| File | Change |
+|---|---|
+| `src/aeris/app/filter_guard.py` (new) | refusal rule; `FilterGuard` tool registry that runs the required look-ups |
+| `src/aeris/app/analyst.py` | uses the guard for non-Mock providers |
+| `src/aeris/app/answer_view.py` | `Records.enforced` and `Records.ran` (what actually ran) |
+| `src/aeris/llm/intents.py` | `mentions_filter` |
+| `dashboard/screens/answers.py` | disclosure wording; a blocked look-up is not shown as "could not be retrieved" |
+| `tests/unit/test_analyst_gemini_filters.py` (new) | 31 test cases, fake SDK |
+| `CLAUDE.md`, this file, `docs/PROJECT_NOTES.md` (local only) | records |
+
+Also uncommitted from the previous task: `tests/unit/test_analyst_filters.py`. No change to ingestion, perception, reasoning, alert rules, schema, data, the agent loop, tool definitions, the system prompt or the theme. No new dependency.
+
+**How enforcement works (Gemini)**
+1. The question is read by the same deterministic rules as the Mock (`aeris.llm.intents`).
+2. If it has filters, each tool Gemini asks for runs with the arguments from the question, one run per value, results combined without repeats. Gemini's arguments are ignored, including extra narrowing ones.
+3. A tool that cannot apply the filters is blocked and returns no records.
+4. Alert evidence is returned only for an alert those filters match.
+5. If Gemini runs no look-up that applies the filters, its reply is not shown.
+6. A required look-up Gemini skipped is named under Limitations.
+All of this happens above `ScopedHistory`, which still applies scenario and playback time first.
+
+**Refused before Gemini is called** ("Not searched"): "blue cars and trucks", "show high vehicles", "alerts for a person", "show the latest alert", "vehicles with plate KA01", "alerts but not at the gate", "alerts in the last 2 hours", "high alerts and vehicles at the gate" (different filters for two subjects), an invalid or split scenario list, and any question the rules cannot classify that contains a filter word. The message suggests a rewording or Mock.
+
+**Tests actually run:** results in "Current state" above. No live API request.
+
+**Browser (performed):** temporary launcher with a fake Gemini SDK and key, nonexistent `.env` path and throwaway database, removed afterwards. Full Analyst page only. 1440x900: enforced severities, multi-subject refusal, unfiltered question. 375x812: severity in scenario B, "show high vehicles" refusal, enforced severities. No page overflow, exception or false "Partial result". Not checked this time: the drawer, the Mock, provider errors.
+
+**Limitations**
+- Gemini can now answer fewer questions: anything with filters the rules cannot read is refused.
+- The rules are keyword lists. A qualifying word they do not know ("riskiest", "with a dent") is not recognised as a filter: a question with no other filter goes to Gemini unrestricted and is labelled "not enforced"; with one, only the known filter is enforced.
+- Gemini's prose is not checked against the filters. Tables, evidence and the filter line come from records.
+- Questions about one record id are not narrowed to it for Gemini.
+- Changing page resets the provider choice to Mock.
+
+**Next:** your review, then `docs/SUBMISSION_CHECKLIST.md`.
+
+---
+
+## Phase 11I.2 final refinements (awaiting review)
+
+> **Historical record.** Superseded by 11I.2.1: Gemini filters are now enforced or refused; the test count and Git status below are those of that time. See **Current state** at the top.
+
+### 1. Task completed
+The brief was checked against the existing Phase 11I.2 work (below). Multi-value filters and scenario scoping for both providers already existed. Only these gaps were fixed:
+- Answers did not state which filters were applied. They now do.
+- A scenario list such as "B as well as C" or "B and D" was partly read; with Gemini the rest was silently ignored. Lists are now read in full, and a scenario that does not exist refuses the question.
+- "Scenario B alerts and scenario A vehicles" searched both scenarios for both subjects. It is now refused.
+- "latest/first/oldest alert", a plate number and a vehicle make were silently ignored by the Mock. They are now refused.
+
+### 2. Files (none created or deleted)
+| File | Change |
+|---|---|
+| `dashboard/screens/answers.py` | "Filters applied" line, built from the arguments of the look-ups that ran |
+| `src/aeris/llm/intents.py` | scenario list parsing; refusal of asks no look-up can express |
+| `src/aeris/app/analyst.py` | "scenarios B and C" wording in the context line |
+| `tests/unit/test_analyst_filters.py` | 30 new test cases |
+| `CLAUDE.md` | test count only |
+| `docs/CLAUDE_HANDOFF.md`, `docs/PROJECT_NOTES.md` (local only) | this record |
+
+### 3. Decisions and assumptions
+- The filter line reports what actually ran, not what was asked. For Gemini it is headed "Filters the model used"; only scenario and playback time are enforced for Gemini, so it may say "none" for a severity question. That is shown, not hidden.
+- Scenario and time scope stay enforced in `ScopedHistory` (tool layer), before any model call. Gemini is narrowed, not refused, because this is enforceable.
+- A scenario is named once, as one list. Two separate mentions are refused rather than guessed.
+- No change to ingestion, perception, reasoning, alert rules, schema, data, tools, agent loop or theme. No new dependencies.
+
+### 4. Tests actually run
+- `.venv/Scripts/python.exe -m pytest -q`: **1211 passed, 2 skipped** (opt-in live Gemini tests), 0 failed.
+- `.venv/Scripts/python.exe -m ruff check .`: passed.
+- `.venv/Scripts/python.exe -m ruff format --check .`: 171 files already formatted.
+- No live API request.
+
+### 5. Browser checks performed
+A temporary launcher ran the real `dashboard/app.py` with `AERIS_ENV_FILE` pointed at a nonexistent file, so `.env` was never read. Launcher, temporary database and `launch.json` entries were removed afterwards. Text and widths were measured by script, with some screenshots.
+
+| Feature | 1440x900 | 375x812 |
+|---|---|---|
+| Mock: two severities, two zones, "scenarios B and C" | pass (full page) | pass (full page) |
+| Mock: two vehicle types, "scenario B", "vehicles in scenario A" | pass | scenario B pass (drawer); other two not run |
+| Mock: unsupported combination, invalid scenario | pass | pass |
+| Mock: "latest alert" refusal | pass | not run |
+| Scenario outside selection (scope A, ask B) | pass | not run |
+| Invalid Gemini model setting (config error) | message shown, Gemini hidden | overflow measured 0; message not viewed (sidebar covered it) |
+| Fake Gemini: scenario B, invalid scenario, rate-limit error | pass (full page) | error view seen after resizing; not re-asked |
+
+No page or drawer horizontal overflow, no Streamlit exception, no page control outside the viewport where measured. On mobile, wide tables scroll inside their own box. The normal Mock run used the existing `data/processed/aeris.db` (questions only; no alert actions). Demo mode was not re-checked.
+
+### 6. Limitations
+- The Mock is keyword rules. Words it does not know (other adjectives, other makes) are still ignored; the "Filters applied" line shows that nothing was narrowed by them.
+- Scenario words used in another sense are refused.
+- Gemini is tested with a fake SDK only; live behaviour is unverified, and its severity/zone/type choices are not enforced.
+- Changing page resets the provider choice to Mock (seen in an earlier check; unchanged).
+
+### 7. Remaining work
+Final project verification: review this, then the submission checklist (`docs/SUBMISSION_CHECKLIST.md`). Docker build and deployment remain unverified.
+
+### 8. Git status
+Branch `main`. Nothing staged, committed or pushed by Claude. The earlier secret-alert fix has since been committed by the user (`6f15145`). Modified, uncommitted: the four code/test files above, `CLAUDE.md` and this handoff. `docs/PROJECT_NOTES.md` stays ignored.
+
+## Security — GitHub secret-scanning alert, "Google API Key" (awaiting review; since committed as 6f15145)
+
+> **Historical record.** Since committed as `6f15145`; "not committed" and the 1181 count below are as of that task. See **Current state** at the top.
 
 **Alert:** `tests/unit/gemini_fakes.py` line 5, commit `10145ff9` (on `main` and `origin/main`). No secret values are recorded here.
 
@@ -15,6 +196,8 @@
 **To do in GitHub (user):** Security tab, Secret scanning, open the alert, Close as "Used in tests", with a comment that the value was fabricated. No key rotation is needed for this alert.
 
 ## Phase 11I.2 — Strict filter semantics and provider scope (awaiting review)
+
+> **Historical record.** Superseded by 11I.2.1 for Gemini filters; "latest" and "first" are now refused by the Mock. Test count and Git status are as of that phase. See **Current state** at the top.
 
 **Done**
 - Several values for one filter are OR-ed: one look-up per value, records de-duplicated. Severity, status, vehicle type, colour, event type, alert rule, zone. Different filters stay AND-ed; time, scenario and playback scope are unchanged. "blue cars and red trucks" looks up those two pairs, not the four combinations.
@@ -49,6 +232,8 @@
 **Next:** your review.
 
 ## Phase 11I.1 — Analyst query safety and several subjects (awaiting review)
+
+> **Historical record.** Superseded by 11I.2 and later: two values are now OR-ed instead of dropped, and a named scenario now narrows Gemini too. The test count and Git section are as of that phase. See **Current state** at the top.
 
 Offline Mock only, unless stated. Supersedes these 11I limitations: negations answered as positive, one of two subjects answered, two places widened to all zones.
 
@@ -86,6 +271,8 @@ Branch `main`; nothing staged, committed or pushed. Phase 8 onward is still unco
 ---
 
 ## Phase 11I — AI Security Analyst: question understanding and answers (awaiting review)
+
+> **Historical record.** Several limitations below were fixed in 11I.1 to 11I.2.1 (negations, two subjects, two places, several values, scenario names, Gemini filters). Test counts are as of that phase. See **Current state** at the top.
 
 ### Why
 "summarize everything" matched no rule, fell through to a keyword search for those two words, found nothing and was reported as "No matching records". Any unrecognised question could do the same.

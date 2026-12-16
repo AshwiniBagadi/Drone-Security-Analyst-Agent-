@@ -94,7 +94,19 @@ def render(
     heading = "Overall summary" if summary and answer.tool_calls else "Short answer"
     text = short_answer(answer, records, tz) if composed else answer.text
     st.html(message(heading, text, tone))
-    st.caption(f"Context: {context}")
+    if compose:
+        applied, who = applied_filters(answer), "Filters applied"
+    else:
+        applied = applied_filters(answer, records.ran)
+        who = (
+            "Filters from your question, enforced by AERIS"
+            if records.enforced
+            else "Filters chosen by the model, not enforced"
+        )
+    if applied:
+        st.caption(f"{who}: {applied}")
+    suffix = "" if compose or records.refused else ". Scope and time enforced by AERIS"
+    st.caption(f"Context: {context}{suffix}")
     for issue in answer.grounding_issues:
         st.warning(f"Evidence check: {issue}")
     if failed:
@@ -119,10 +131,82 @@ def render(
     _method(answer, composed)
 
 
+FILTER = {  # tool argument -> the word shown for it
+    "run_id": "scenario",
+    "zone": "zone",
+    "severity": "severity",
+    "status": "status",
+    "rule_id": "rule",
+    "requires_manual_review": "manual review",
+    "object_type": "type",
+    "color": "colour",
+    "event_type": "activity",
+    "period": "period",
+    "start": "from",
+    "end": "until",
+    "time_of_day": "time",
+    "text": "words",
+}
+
+
+def applied_filters(answer: AgentAnswer, ran=None) -> str | None:
+    """What the look-ups that ran were restricted to, read from their arguments (not from the
+    question), so a filter that was not applied is never claimed. ``None``: nothing ran."""
+    if ran is None:
+        ran = [(c.call.name, c.call.arguments) for c in answer.tool_calls if c.ok]
+    by_tool: dict[str, list[dict[str, str]]] = {}
+    for name, arguments in ran:
+        if name == "get_alert_evidence":
+            continue
+        used = {
+            k: _value(k, v) for k, v in arguments.items() if k in FILTER and v not in (None, "")
+        }
+        if used not in by_tool.setdefault(name, []):
+            by_tool[name].append(used)
+    if not by_tool:
+        return None
+    groups: dict[str, list[str]] = {}
+    for tool, combos in by_tool.items():
+        groups.setdefault(_combined(combos), []).append(SOUGHT.get(tool, tool))
+    if len(groups) == 1:
+        return next(iter(groups))
+    return "; ".join(f"{', '.join(tools)} ({text})" for text, tools in groups.items())
+
+
+def _value(key: str, value) -> str:
+    if key == "rule_id":
+        return labels.RULE_LABEL.get(value, str(value))
+    if key == "run_id":
+        return labels.scenario(str(value))
+    if key == "requires_manual_review":
+        return "yes" if value else "no"
+    return labels.name(str(value)) if key in ("zone", "object_type", "event_type") else str(value)
+
+
+def _combined(combos: list[dict[str, str]]) -> str:
+    """ "severity high or medium · zone Garage" when every pairing was looked up; otherwise each
+    pairing is written out, so "blue car or red truck" never reads as all four."""
+    keys = list(dict.fromkeys(k for c in combos for k in c))
+    if not keys:
+        return "none beyond the context below"
+    values = {k: list(dict.fromkeys(c[k] for c in combos if k in c)) for k in keys}
+    every = 1
+    for k in keys:
+        every *= len(values[k])
+    if all(set(c) == set(keys) for c in combos) and len(combos) == every:
+        return " · ".join(f"{FILTER[k]} {' or '.join(values[k])}" for k in keys)
+    return " or ".join(
+        "(" + ", ".join(f"{FILTER[k]} {v}" for k, v in c.items()) + ")" for c in combos
+    )
+
+
 def _failed(answer: AgentAnswer) -> dict[str, str]:
-    """Look-ups that did not run, as plain words (tool name -> what was being fetched)."""
+    """Look-ups that did not run, as plain words (tool name -> what was being fetched). One
+    blocked for not fitting the question's filters is not a failure to retrieve."""
     return {
-        c.call.name: SOUGHT.get(c.call.name, "some records") for c in answer.tool_calls if not c.ok
+        c.call.name: SOUGHT.get(c.call.name, "some records")
+        for c in answer.tool_calls
+        if not c.ok and c.error_code != "blocked_by_filters"
     }
 
 

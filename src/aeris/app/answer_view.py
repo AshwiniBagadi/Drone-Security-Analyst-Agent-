@@ -59,6 +59,8 @@ class Records:
     intent: Intent | None = None  # what the question asked for, as understood by the rules
     run_ids: tuple[str, ...] = ()  # the scenarios that were searchable
     refused: bool = False  # the question was turned away before anything was searched
+    enforced: bool = False  # a model's look-ups were held to the filters in the question
+    ran: tuple[tuple[str, dict], ...] = ()  # for a model: the look-ups as they actually ran
 
     @property
     def nothing(self) -> bool:

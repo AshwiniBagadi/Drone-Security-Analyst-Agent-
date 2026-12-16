@@ -102,7 +102,7 @@ Three scenarios exist [IMPLEMENTED]: (A) normal monitoring, (B) security inciden
 
 Layers: unit, integration, chronological scenario, edge-case, ground-truth AI evaluation, agent-answer evaluation, manual dashboard tests. Every important feature has predetermined expected results. An LLM is never the sole evaluator of another LLM.
 
-Currently 1181 tests (+2 opt-in live tests skipped by default) (models, config/timezone, rule boundaries, annotation schema, scenario consistency, ingestion, perception, reasoning, candidates, alerts, ambiguous-identity alerts, entry vs presence, storage/FTS5/queries, agent tools/loop/evidence/time/mock, Gemini adapter/factory with a fake SDK, app layer, dashboard AppTest, client-facing presentation) pass.
+Currently 1288 tests (+2 opt-in live tests skipped by default) (models, config/timezone, rule boundaries, annotation schema, scenario consistency, ingestion, perception, reasoning, candidates, alerts, ambiguous-identity alerts, entry vs presence, storage/FTS5/queries, agent tools/loop/evidence/time/mock, Gemini adapter/factory with a fake SDK, app layer, dashboard AppTest, client-facing presentation) pass.
 
 Commands (use the project venv `.venv`): `python -m pytest` · `python -m ruff check .` · `python -m ruff format --check .`
 
@@ -243,5 +243,7 @@ Commands (use the project venv `.venv`): `python -m pytest` · `python -m ruff c
 - Answers keep four cases apart: no matching records, not understood, look-up failed, partial result.
 - 11I.2: filters are applied or the question refused, never dropped; several values are OR-ed (one look-up each). A named scenario narrows both providers via `ScopedHistory` and never widens scope.
 - Only for the Mock: larger look-up limits (200 records) and focusing on a named alert/event. Gemini's tool loop, prompt and wording are unchanged.
+- 11I.2.1: for a non-Mock provider, filters read from the question are enforced by `aeris.app.filter_guard` (model arguments discarded, other tools blocked) or the question is refused before the model is called.
+- 11I.2.2: for a non-Mock provider, any word `intents.unrecognised_words` cannot account for refuses the question (allowlist, errs towards refusing). The Mock is unaffected.
 - Never drop a stated time or place in a way that silently widens an answer.
 - 11I.1: negated questions are refused, never answered as positive. Several subjects are all answered or the question is refused naming the part. Record ids repeat per run: label by scenario, never assume global uniqueness.

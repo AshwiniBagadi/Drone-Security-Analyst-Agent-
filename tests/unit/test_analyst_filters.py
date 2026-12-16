@@ -231,3 +231,86 @@ def test_a_provider_error_in_a_named_scenario_shows_no_records_and_no_secret(db)
     answer, records, _ = ask(db, "All", "alerts in scenario B", llm=llm)
     assert answer.status == "llm_error" and answer.evidence == [] and records.nothing
     assert SECRET not in answer.model_dump_json()
+
+
+# ----------------------------------------------------------------- the applied filters are shown
+@pytest.mark.parametrize(
+    ("question", "label"),
+    [
+        ("Show high and medium severity alerts.", "severity high or medium"),
+        ("Show cars and trucks.", "type Car or Truck"),
+        ("Show activity in the warehouse and garage.", "zone Warehouse or Garage"),
+        ("high alerts at the gate on 17 January",
+         "zone Main Gate · severity high · period 2025-01-17"),
+        ("blue cars and red trucks", "(colour blue, type Car) or (colour red, type Truck)"),
+        ("What alerts were raised?", "none beyond the context below"),
+    ],
+)  # fmt: skip
+def test_the_answer_states_the_filters_that_were_applied(db, question, label):
+    answer, _, _ = ask(db, "All", question)
+    got = answers.applied_filters(answer)
+    assert sorted(got.split(" · ")) == sorted(label.split(" · "))
+
+
+def test_filters_shown_for_a_model_are_the_ones_it_used_not_the_ones_asked(db):
+    llm, _ = gemini(interaction(fcall("g1", "get_alerts")), interaction(text("Done.")))
+    answer, _, _ = ask(db, "All", "high alerts", llm=llm)
+    assert answers.applied_filters(answer) == "none beyond the context below"
+
+
+# -------------------------------------------------------------------------------- scenario lists
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What happened in Scenarios B and C?",
+        "alerts in scenarios B as well as C",
+        "alerts in scenarios B, and also C",
+        "compare alerts in scenario B vs scenario C",
+    ],
+)
+def test_every_way_of_listing_two_scenarios_searches_both(question):
+    assert set(intents.classify(question, TODAY).scenarios) == {"B", "C"}
+    assert intents.classify(question, TODAY).reason is None
+
+
+@pytest.mark.parametrize("letters", [("A", "C"), ("B", "C")])
+@pytest.mark.parametrize("provider", ["mock", "gemini"])
+def test_two_named_scenarios_leak_nothing_from_the_third(db, provider, letters):
+    llm = gemini(every_tool(), interaction(text("Done.")))[0] if provider == "gemini" else None
+    question = f"What happened in scenarios {letters[0]} and {letters[1]}?"
+    answer, records, _ = ask(db, "All", question, llm=llm)
+    allowed = {run_of(x) for x in letters}
+    assert set(records.run_ids) == allowed
+    assert answer.evidence and {e.run_id for e in answer.evidence if e.run_id} <= allowed
+    assert {r["run_id"] for r in records.events + records.observations} <= allowed
+    assert {s.run_id for s in records.samples} <= allowed
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "alerts in scenarios B and D",
+        "alerts in scenario A, then D",
+        "alerts in scenario D",
+        "alerts in scenario 2",
+        "scenario B alerts and scenario A vehicles",
+    ],
+)
+@pytest.mark.parametrize("provider", ["mock", "gemini"])
+def test_an_invalid_or_split_scenario_list_is_refused_not_shortened(db, question, provider):
+    llm = gemini()[0] if provider == "gemini" else None
+    answer, records, _ = ask(db, "All", question, llm=llm)
+    assert records.refused and answer.tool_calls == [] and answer.evidence == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["show the latest alert", "first event at the gate", "vehicles with plate KA01", "ford cars"],
+)
+def test_an_ask_no_look_up_can_express_is_refused(db, question):
+    answer, _, shown = ask(db, "All", question)
+    assert answer.tool_calls == [] and "could not tell" in shown
+
+
+def test_last_week_is_still_a_time(db):
+    assert intents.classify("alerts last week", TODAY).reason is None

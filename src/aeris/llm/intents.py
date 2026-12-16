@@ -353,6 +353,86 @@ def _plan_one(intent: Intent, variant: dict[str, Any]) -> ToolPlan:
     return []
 
 
+def mentions_filter(question: str) -> bool:
+    """Whether the wording restricts the records: a value, a place, a time or an exclusion."""
+    q = normalise(question)
+    patterns = [pattern for choices in _VALUES.values() for pattern, _ in choices]
+    patterns += [pattern for pattern, _ in (*_ZONES, *_VEHICLE_TYPES)]
+    patterns += [_PERSON, _ANYONE, _NEGATION, _NOT_FILTERABLE, _MONTH, _ISO]
+    patterns += [
+        r"severity|priority|status|confidence|colou?r|today|yesterday|tonight|morning|afternoon|"
+        r"evening|night|week|month|days?|hours?|minutes?|between|since|before|after|\d{1,2}(:\d\d|"
+        r" ?[ap]m)"
+    ]
+    return any(re.search(rf"\b(?:{p})\b", q) for p in patterns)
+
+
+# Words that ask for nothing narrower than the subject and filters already read from a question.
+# Anything outside this list and the recognised values is treated as a condition we cannot apply.
+_UNDERSTOOD = _FILLER | set(
+    # asking and grammar
+    "has have had does done will would could should may might it its as so no anything something "
+    "everything anyone whether still yet ever there's here now ok okay "
+    "explain why evidence proof prove proves support supports supporting justify justifies detail "
+    "details reason summarise summarize summary overview overall recap debrief brief report status "
+    "find search look looking up mention mentions mentioned mentioning containing contain keyword "
+    "delete remove erase acknowledge resolve dismiss close change update "
+    # subjects
+    "security activity activities alert alerts alarm alarms warning warnings violation violations "
+    "raised raise triggered event events incident incidents suspicious unusual intrusion intruded "
+    "trespass trespassing threat threats break-in break-ins concern concerns issue issues problem "
+    "problems wrong worry breach breaches situation going happening occurred occur recorded record "
+    "records monitor monitoring monitored gap gaps blind spot spots missing data coverage outage "
+    "outages offline interrupted interruption miss frame frames footage video sample samples "
+    "vehicle vehicles automobile automobiles plate plates observed observation observations seen "
+    "saw sighting sightings detected detection detections spotted empty clear vacant occupied "
+    "unoccupied inside near around possible candidate candidates uncertain unconfirmed confirmed "
+    "entry entries exit exits enter entered enters left leave leaves leaving depart departed "
+    "departure departures arrive arrived arrival arrivals dwell stayed stay too long loiter "
+    "loitered loitering restricted property site place zones scenario scenarios drone camera "
+    "severity priority colour color "
+    "many much number count come came see look check secure safe safety every again "
+    "far right".split()
+)
+
+
+def unrecognised_words(question: str, intent: "Intent") -> list[str]:
+    """Words of a question that nothing accounts for: no filter, subject, place, time or grammar.
+
+    For a language model, which would act on them in ways that cannot be checked. It errs towards
+    refusing: a word not listed counts, whether or not it would have narrowed anything.
+    """
+    text = _scenarios(question.lower().replace("\u2019", "'"))[1]
+    q = re.sub(r"'s\b", "", normalise(text))
+    patterns = [r"\b(?:alr|ev)-\d+\b"]
+    if intent.time or intent.time_of_day:  # only a time that was actually read is accounted for
+        day = rf"(?:\d{{1,2}}(?:st|nd|rd|th)?(?: of)? {_MONTH}|{_MONTH} \d{{1,2}}(?:st|nd|rd|th)?)"
+        patterns += [
+            rf"\b(?:between|from) (?:{_ISO}|{_CLOCK}) (?:and|to|until) (?:{_ISO}|{_CLOCK})",
+            rf"\b{_ISO}",
+            rf"\b{day}(?: \d{{4}})?\b",
+            r"\b(?:today|yesterday|this morning|last week|past week)\b",
+            r"\b(?:last|past) (?:7|seven) days\b",
+        ]
+        if intent.time_of_day:
+            patterns.append(rf"\bat {_CLOCK}")
+    patterns += [rf"\b(?:{p})\b" for choices in _VALUES.values() for p, _ in choices]
+    patterns += [rf"\b(?:{p})\b" for p, _ in (*_ZONES, *_VEHICLE_TYPES)]
+    patterns += [rf"\b(?:{_PERSON}|{_ANYONE})\b"]
+    for pattern in patterns:
+        q = re.sub(pattern, " ", q)
+    searched = set(intent.words)  # a keyword search applies its words as they are
+    unknown = [w for w in re.findall(r"[a-z0-9][a-z0-9'-]*", q) if w not in _UNDERSTOOD | searched]
+    # "restricted" picks out nothing by itself: it needs a place or the entry rule to mean one
+    if (
+        "restricted" in q
+        and not intent.zones
+        and not re.search(r"\b(entry|entered|presence)\b", text)
+    ):
+        unknown.append("restricted")
+    return list(dict.fromkeys(unknown))
+
+
 def unsupported_message(intent: Intent) -> str:
     if intent.reason == "action":
         lead = "I could not tell what to look up: the analyst is read-only and changes nothing."
@@ -390,8 +470,8 @@ def unsupported_message(intent: Intent) -> str:
         )
     elif intent.reason == "scenario":
         lead = (
-            "I could not tell which scenario you mean. Say 'scenario A', 'scenario B' or "
-            "'scenario C', without 'not' or a range."
+            "I could not tell which scenario you mean. There are scenarios A, B and C. Name them "
+            "once and together, for example 'scenarios A and C', without 'not' or a range."
         )
     elif intent.reason == "ids":
         lead = "I could not tell which record you mean. Ask about one alert or event at a time."
@@ -407,6 +487,14 @@ def unsupported_message(intent: Intent) -> str:
 _PERSON = r"persons?|people|man|woman|visitors?|pedestrians?"
 _ANYONE = r"intruders?|someone|somebody|anyone|anybody"
 _OPEN = r"unresolved|open|active|outstanding"
+# asks that no look-up can express: answering without them would give more than was asked for
+_NOT_FILTERABLE = (
+    r"\b(?:latest|newest|most recent|earliest|oldest|first|last|only one)\s+"
+    r"(?!week\b|seven\b|\d)(?:\w+\s+)?(?:alerts?|events?|vehicles?|cars?|trucks?|gaps?|sightings?|"
+    r"observations?)\b"
+    r"|\b(?:plate|registration)(?: number)?\s+[a-z]*\d[a-z0-9-]*"
+    r"|\b(?:ford|toyota|honda|tesla|bmw|hyundai|tata|mahindra|f-?150)\b"
+)
 _VEHICLE_TYPES = (("suvs?", "suv"), ("cars?", "car"), ("trucks?", "truck"), ("vans?", "van"))
 _VALUES: dict[str, tuple[tuple[str, Any], ...]] = {
     "status": (
@@ -477,6 +565,10 @@ def _filtered(q: str, intent: Intent) -> Intent:
         if exits:
             return unused(exits[0][0])
 
+    ignored = re.search(_NOT_FILTERABLE, q)
+    if ignored:
+        return unused(ignored.group())
+
     confidence = re.search(r"\b(?:high|medium|low)[- ]confidence\b", q)
     if confidence and kind != CANDIDATES:
         return unused(confidence.group())
@@ -537,18 +629,26 @@ def _scenarios(q: str) -> tuple[tuple[str, ...], str, bool]:
         " ",
         q,
     )
+    joiner = (
+        r"(?:\s*(?:,|&|\+|\b(?:and|or|plus|then|also|as well as|along with|together with|"
+        r"vs|versus)\b))+"
+    )
     pattern = (
         r"(?:\b(?:in|for|from|of|within|during) )?\b(scenarios?)[\s_-]*([abc])(?:_[a-z_]+)?\b"
-        r"((?:\s*(?:,|&|\band\b|\bor\b)\s*(?:scenario[\s_-]*[abc]\b|[bc]\b|"
-        r"a\b(?=\s*(?:$|[?.!,]|in |at |today|yesterday))))*)"
+        rf"((?:{joiner}\s*(?:scenario[\s_-]*[abc]\b|[bc]\b|"
+        r"a\b(?=\s*(?:$|[?.!,&+]|in |at |and |today|yesterday))))*)"
     )
+    matches = list(re.finditer(pattern, q))
     found: list[str] = []
-    unclear = False
-    for m in re.finditer(pattern, q):
+    # two separate mentions ("B alerts and A vehicles") cannot be given to one subject each
+    unclear = len(matches) > 1
+    for m in matches:
         found += [m.group(2), *re.findall(r"\b([abc])\b", m.group(3))]
         rest = q[m.end() :]
         plural = m.group(1).endswith("s") and re.match(r"\s*(?:,|&|and\b|or\b)\s*a\b", rest)
-        unclear = unclear or bool(re.match(r"\s*(?:/|-|to\b|through\b)\s*[abc]\b", rest) or plural)
+        outside = re.match(rf"{joiner}\s*(?:[d-h]|\d)\b(?![-:])", rest)  # no such scenario
+        ranged = re.match(r"\s*(?:/|-|to\b|through\b)\s*[abc]\b", rest)
+        unclear = unclear or bool(plural or outside or ranged)
     text = re.sub(pattern, " ", q)
     unclear = unclear or "scenario" in text
     return tuple(dict.fromkeys(x.upper() for x in found)), text, unclear
